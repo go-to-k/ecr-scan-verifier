@@ -159,9 +159,8 @@ ACCOUNT="$(account_id)"
 REGION="$(default_region)"
 REGISTRY="${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com"
 REPO="cdk-hnb659fds-container-assets-${ACCOUNT}-${REGION}"
-pnpm tsc -p tsconfig.dev.json
 cd assets/lambda && pnpm install --frozen-lockfile && pnpm build && cd -
-npx cdk synth --app 'node test/integ/signature/integ.notation.js' -o cdk.out
+npx cdk synth --app 'npx ts-node --prefer-ts-exts test/integ/signature/integ.notation.ts' -o cdk.out
 npx cdk-assets -p cdk.out/NotationSignatureStack.assets.json publish
 
 # 4. Sign the pushed image with notation
@@ -189,7 +188,7 @@ notation sign \
   "${REGISTRY}/${REPO}@${DIGEST}"
 
 # 5. Run the Notation integ test
-pnpm integ:signature:update --language javascript --test-regex "integ.notation.js$"
+pnpm integ:signature:update --test-regex "integ.notation.ts$"
 ```
 
 #### Notation (ECR Managed Signing)
@@ -211,7 +210,7 @@ ECR's managed signing feature (`signing-configuration`) automatically signs imag
 ecr_signing_setup
 
 # 2. Run the integ test (uses ECRDeployment with signer:SignPayload permission)
-pnpm integ:signature:update --language javascript --test-regex "integ.ecr-signing.js$"
+pnpm integ:signature:update --test-regex "integ.ecr-signing.ts$"
 
 # 3. Always tear down — even if the test failed — to leave the registry clean.
 ecr_signing_teardown
@@ -257,9 +256,8 @@ REGION="$(default_region)"
 REGISTRY="${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com"
 REPO="cdk-hnb659fds-container-assets-${ACCOUNT}-${REGION}"
 
-pnpm tsc -p tsconfig.dev.json
 cd assets/lambda && pnpm install --frozen-lockfile && pnpm build && cd -
-npx cdk synth --app 'node test/integ/signature/integ.cosign-kms.js' -o cdk.out
+npx cdk synth --app 'npx ts-node --prefer-ts-exts test/integ/signature/integ.cosign-kms.ts' -o cdk.out
 npx cdk-assets -p cdk.out/CosignKmsSignatureStack.assets.json publish
 
 # 4. Sign the pushed image with cosign
@@ -284,7 +282,7 @@ cosign_minimal_signing_config /tmp/signing-config.json
 cosign sign --signing-config /tmp/signing-config.json --key "awskms:///${KMS_KEY_ARN}" "${REGISTRY}/${REPO}@${DIGEST}"
 
 # 5. Run the integ test
-pnpm integ:signature:update --language javascript --test-regex "integ.cosign-kms.js$"
+pnpm integ:signature:update --test-regex "integ.cosign-kms.ts$"
 ```
 
 #### Cosign (Public Key)
@@ -324,9 +322,8 @@ REGION="$(default_region)"
 REGISTRY="${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com"
 REPO="cdk-hnb659fds-container-assets-${ACCOUNT}-${REGION}"
 
-pnpm tsc -p tsconfig.dev.json
 cd assets/lambda && pnpm install --frozen-lockfile && pnpm build && cd -
-npx cdk synth --app 'node test/integ/signature/integ.cosign-publickey.js' -o cdk.out
+npx cdk synth --app 'npx ts-node --prefer-ts-exts test/integ/signature/integ.cosign-publickey.ts' -o cdk.out
 npx cdk-assets -p cdk.out/CosignPublicKeySignatureStack.assets.json publish
 
 # 4. Sign the pushed image with cosign
@@ -350,7 +347,7 @@ cosign_minimal_signing_config /tmp/signing-config.json
 COSIGN_PASSWORD="" cosign sign --signing-config /tmp/signing-config.json --key cosign.key "${REGISTRY}/${REPO}@${DIGEST}"
 
 # 5. Run the integ test
-pnpm integ:signature:update --language javascript --test-regex "integ.cosign-publickey.js$"
+pnpm integ:signature:update --test-regex "integ.cosign-publickey.ts$"
 ```
 
 #### Cleanup

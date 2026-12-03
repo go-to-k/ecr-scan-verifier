@@ -83,7 +83,7 @@ pnpm integ:signature
 For per-test signature snapshots:
 
 ```bash
-pnpm integ:signature --language javascript --test-regex "integ.notation.js$"
+pnpm integ:signature --test-regex "integ.notation.ts$"
 ```
 
 Nothing else in this document applies when `--snapshot-only` is set.
@@ -128,7 +128,6 @@ If the three states differ, surface it — that itself is worth flagging before 
 Build the Lambda once up front (every `pnpm integ:*` script chains this, but doing it once avoids repeating across modes):
 
 ```bash
-pnpm tsc -p tsconfig.dev.json
 (cd assets/lambda && pnpm install --frozen-lockfile && pnpm build)
 ```
 
@@ -265,7 +264,7 @@ Pre-flight: `notation version` should succeed. If absent, install via the AWS Si
 PROFILE_ARN="$(signer_profile_ensure)" || exit 1
 
 # 2. Synth + publish only the Docker asset (no stack deploy yet)
-npx cdk synth --app 'node test/integ/signature/integ.notation.js' -o cdk.out
+npx cdk synth --app 'npx ts-node --prefer-ts-exts test/integ/signature/integ.notation.ts' -o cdk.out
 npx cdk-assets -p cdk.out/NotationSignatureStack.assets.json publish
 
 # 3. Resolve the test fixture digest (NOT the Lambda function image)
@@ -283,7 +282,7 @@ notation sign \
   "${REGISTRY}/${REPO}@${DIGEST}"
 
 # 5. Run
-pnpm integ:signature:update --language javascript --test-regex "integ.notation.js$"
+pnpm integ:signature:update --test-regex "integ.notation.ts$"
 ```
 
 **Immutable-tag recovery**: If `notation sign` fails with `tag invalid: ... already exists ... cannot be overwritten because the tag is immutable`, a previous attempt left a partial referrers index tag. The bootstrap repo uses immutable tags, so the leftover must be deleted before retrying:
@@ -315,7 +314,7 @@ aws ssm put-parameter \
 KMS_KEY_ARN=$(aws kms describe-key --key-id "${KMS_KEY_ID}" \
   --query 'KeyMetadata.Arn' --output text)
 
-npx cdk synth --app 'node test/integ/signature/integ.cosign-kms.js' -o cdk.out
+npx cdk synth --app 'npx ts-node --prefer-ts-exts test/integ/signature/integ.cosign-kms.ts' -o cdk.out
 npx cdk-assets -p cdk.out/CosignKmsSignatureStack.assets.json publish
 
 ASSET_HASH=$(cat cdk.out/CosignKmsSignatureStack.assets.json | tr ',' '\n' | \
@@ -332,7 +331,7 @@ cosign_minimal_signing_config /tmp/signing-config.json
 cosign sign --signing-config /tmp/signing-config.json \
   --key "awskms:///${KMS_KEY_ARN}" "${REGISTRY}/${REPO}@${DIGEST}"
 
-pnpm integ:signature:update --language javascript --test-regex "integ.cosign-kms.js$"
+pnpm integ:signature:update --test-regex "integ.cosign-kms.ts$"
 ```
 
 ## Mode: `signature-cosign-publickey` (deploy)
@@ -350,7 +349,7 @@ aws ssm put-parameter \
   --name /ecr-scan-verifier/cosign-public-key \
   --value "$(cat cosign.pub)" --type String --overwrite
 
-npx cdk synth --app 'node test/integ/signature/integ.cosign-publickey.js' -o cdk.out
+npx cdk synth --app 'npx ts-node --prefer-ts-exts test/integ/signature/integ.cosign-publickey.ts' -o cdk.out
 npx cdk-assets -p cdk.out/CosignPublicKeySignatureStack.assets.json publish
 
 ASSET_HASH=$(cat cdk.out/CosignPublicKeySignatureStack.assets.json | tr ',' '\n' | \
@@ -367,7 +366,7 @@ cosign_minimal_signing_config /tmp/signing-config.json
 COSIGN_PASSWORD="" cosign sign --signing-config /tmp/signing-config.json \
   --key cosign.key "${REGISTRY}/${REPO}@${DIGEST}"
 
-pnpm integ:signature:update --language javascript --test-regex "integ.cosign-publickey.js$"
+pnpm integ:signature:update --test-regex "integ.cosign-publickey.ts$"
 ```
 
 `cosign.key` / `cosign.pub` are git-ignored. Do NOT commit them, and remove them via `cleanup-signature`.
@@ -383,7 +382,7 @@ ECR Managed Signing auto-signs on push when a signing-configuration matches the 
 ```bash
 ecr_signing_setup
 
-if pnpm integ:signature:update --language javascript --test-regex "integ.ecr-signing.js$"; then
+if pnpm integ:signature:update --test-regex "integ.ecr-signing.ts$"; then
   status=0
 else
   status=$?
@@ -438,7 +437,6 @@ ORIGINAL_STATE_EAST2="$(inspector_status us-east-2)"
 ORIGINAL_STATE_WEST2="$(inspector_status us-west-2)"
 
 mark_phase build-deps
-pnpm tsc -p tsconfig.dev.json
 (cd assets/lambda && pnpm install --frozen-lockfile && pnpm build)
 
 # --- 1+2: enhanced ---

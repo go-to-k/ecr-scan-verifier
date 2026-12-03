@@ -105,8 +105,7 @@ done
 
 # --- 7. signature mode list matches integ.signature/integ.<name>.ts -------
 # For every signature-* mode, the referenced integ test source must exist.
-# Check .ts (the source) not .js (the build artifact) — a fresh clone
-# without `pnpm tsc` would otherwise false-fail.
+# integ tests run from the .ts source (integ-runner --language typescript).
 
 for mode in $(printf '%s\n' "$modes" | grep '^signature-'); do
   # signature-notation -> test/integ/signature/integ.notation.ts

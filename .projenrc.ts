@@ -1,4 +1,5 @@
 import { awscdk } from 'projen';
+import { PullRequestLintTrigger } from 'projen/lib/github';
 import { JobPermission } from 'projen/lib/github/workflows-model';
 import { NodePackageManager, TrailingComma, Transform } from 'projen/lib/javascript';
 const project = new awscdk.AwsCdkConstructLibrary({
@@ -69,13 +70,17 @@ const project = new awscdk.AwsCdkConstructLibrary({
   ],
   githubOptions: {
     pullRequestLintOptions: {
+      // pull_request_target is restricted on public repos by default; the lint needs no write token
+      trigger: PullRequestLintTrigger.PULL_REQUEST,
       semanticTitleOptions: {
         types: ['feat', 'fix', 'chore', 'docs', 'test', 'refactor', 'ci'],
       },
     },
   },
   tsconfigDev: {
-    compilerOptions: {},
+    // tests (incl. assets/lambda, whose package.json is "type": "module") run as CommonJS under
+    // ts-jest / ts-node, as with the former tsconfig.dev.json; jsii keeps node16 for src
+    compilerOptions: { module: 'CommonJS' },
     exclude: ['test/integ/**/integ.*.snapshot', 'test/cdk-integ.*.snapshot'],
   },
   devDeps: [
@@ -85,38 +90,47 @@ const project = new awscdk.AwsCdkConstructLibrary({
     'cdk-ecr-deployment@^4.1.1',
   ],
   packageManager: NodePackageManager.PNPM,
-  pnpmVersion: '11',
+  // projen writes this into package.json `packageManager`, which must be an exact semver
+  pnpmVersion: '11.29.0',
+  pnpmOptions: {
+    // projen owns pnpm-workspace.yaml (pnpm >= 11 no longer reads the package.json "pnpm" field)
+    workspaceYamlOptions: {
+      allowBuilds: { 'unrs-resolver': true },
+    },
+  },
   workflowNodeVersion: '24',
   npmTrustedPublishing: true,
 });
 project.setScript('cdk', 'cdk');
-project.setScript('build', 'tsc -p tsconfig.dev.json && npx projen build');
-project.setScript('test', 'tsc -p tsconfig.dev.json && npx projen test');
-project.setScript('test:watch', 'tsc -p tsconfig.dev.json && npx projen test:watch');
-project.setScript(
-  'integ',
-  'tsc -p tsconfig.dev.json && cd assets/lambda && pnpm install --frozen-lockfile && pnpm build && cd - && integ-runner',
-);
-project.setScript('integ:update', 'pnpm integ --update-on-failed');
-project.setScript(
-  'integ:basic',
-  'tsc -p tsconfig.dev.json && cd assets/lambda && pnpm install --frozen-lockfile && pnpm build && cd - && integ-runner --directory test/integ/basic',
-);
-project.setScript('integ:basic:update', 'pnpm integ:basic --update-on-failed');
-project.setScript(
-  'integ:enhanced',
-  'tsc -p tsconfig.dev.json && cd assets/lambda && pnpm install --frozen-lockfile && pnpm build && cd - && integ-runner --directory test/integ/enhanced',
-);
-project.setScript('integ:enhanced:update', 'pnpm integ:enhanced --update-on-failed');
-project.setScript(
-  'integ:signature',
-  'tsc -p tsconfig.dev.json && cd assets/lambda && pnpm install --frozen-lockfile && pnpm build && cd - && integ-runner --directory test/integ/signature',
-);
-project.setScript('integ:signature:update', 'pnpm integ:signature --update-on-failed');
+// Integ tests run from TypeScript (ts-node) via `--language typescript`, so nothing emits
+// integ.*.js and the committed snapshots are integ.*.ts.snapshot.
+const integLambda = project.addTask('integ:lambda', {
+  description: 'Build the Lambda bundle used by the integ tests',
+  cwd: 'assets/lambda',
+  exec: 'pnpm install --frozen-lockfile && pnpm build',
+});
+const addIntegTasks = (name: string, directory?: string) => {
+  const runner = `integ-runner --language typescript${directory ? ` --directory ${directory}` : ''}`;
+  const task = project.addTask(name, {
+    description: `Run integ snapshot tests${directory ? ` in ${directory}` : ''}`,
+  });
+  task.spawn(integLambda);
+  task.exec(runner, { receiveArgs: true });
+  const update = project.addTask(`${name}:update`, {
+    description: `Run integ tests${directory ? ` in ${directory}` : ''} and deploy on snapshot failure`,
+  });
+  update.spawn(integLambda);
+  update.exec(`${runner} --update-on-failed`, { receiveArgs: true });
+  return task;
+};
+const integ = addIntegTasks('integ');
+addIntegTasks('integ:basic', 'test/integ/basic');
+addIntegTasks('integ:enhanced', 'test/integ/enhanced');
+addIntegTasks('integ:signature', 'test/integ/signature');
 project.projectBuild.compileTask.prependExec('pnpm install --frozen-lockfile && pnpm build', {
   cwd: 'assets/lambda',
 });
-project.projectBuild.testTask.exec('pnpm integ');
+project.projectBuild.testTask.spawn(integ);
 
 // CI counterpart of the local /verify-integ-docs skill + integ-docs-gate hook.
 // The hook only fires for Bash invocations inside Claude Code, so anyone running

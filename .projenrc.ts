@@ -100,6 +100,8 @@ const project = new awscdk.AwsCdkConstructLibrary({
   },
   workflowNodeVersion: '24',
   npmTrustedPublishing: true,
+  releaseEnvironment: 'npm-publish',
+  jsiiReleaseVersion: '0.3.16',
 });
 project.setScript('cdk', 'cdk');
 // Integ tests run from TypeScript (ts-node) via `--language typescript`, so nothing emits

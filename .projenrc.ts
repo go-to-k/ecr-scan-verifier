@@ -1,5 +1,5 @@
 import { awscdk } from 'projen';
-import { PullRequestLintTrigger } from 'projen/lib/github';
+import { GithubCredentials, PullRequestLintTrigger } from 'projen/lib/github';
 import { JobPermission } from 'projen/lib/github/workflows-model';
 import { NodePackageManager, TrailingComma, Transform } from 'projen/lib/javascript';
 const project = new awscdk.AwsCdkConstructLibrary({
@@ -8,6 +8,7 @@ const project = new awscdk.AwsCdkConstructLibrary({
   // majorVersion: 1,
   cdkVersion: '2.178.1',
   defaultReleaseBranch: 'main',
+  projenCredentials: GithubCredentials.fromApp(),
   jsiiVersion: '~5.9.0',
   name: 'ecr-scan-verifier',
   projenrcTs: true,

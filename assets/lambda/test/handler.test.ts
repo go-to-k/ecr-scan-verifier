@@ -106,6 +106,27 @@ describe('handler', () => {
     );
   });
 
+  test('should truncate long error messages so the custom resource response fits', async () => {
+    jest.spyOn(console, 'error').mockImplementation();
+    const longMessage = 'failed to verify signature\n'.repeat(300);
+    (ecrScan.waitForScanResults as jest.Mock).mockRejectedValueOnce(new Error(longMessage));
+    const event = {
+      ...baseEvent,
+      ResourceProperties: { ...baseEvent.ResourceProperties, startScan: 'false' },
+    };
+
+    const error: Error = await handler(event, mockContext, mockCallback).then(
+      () => { throw new Error('expected a rejection'); },
+      (e) => e,
+    );
+
+    expect(longMessage.length).toBeGreaterThan(4096);
+    expect(error.message.length).toBeLessThan(2200);
+    expect(error.message.startsWith(longMessage.slice(0, 2000))).toBe(true);
+    expect(error.message).toContain('see the Lambda logs for the full message');
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(longMessage));
+  });
+
   test('should return early for Delete request', async () => {
     const event = {
       ...baseEvent,

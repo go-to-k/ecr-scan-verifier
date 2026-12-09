@@ -17,7 +17,32 @@ import { verifySignature, SignatureVerificationResult } from './signature-verifi
 import { ScanLogsDetails, SignatureVerificationLogsDetails } from './types';
 import { Logger } from './logger';
 
-export const handler: CdkCustomResourceHandler = async function (event) {
+// CloudFormation rejects custom resource responses over 4096 bytes with
+// "Response object is too long", hiding the actual reason. The Provider
+// framework puts the error message into the response, so keep it well below that.
+const MAX_ERROR_MESSAGE_LENGTH = 2000;
+
+export const handler: CdkCustomResourceHandler = async function (event, context, callback) {
+  try {
+    return await handleEvent(event, context, callback);
+  } catch (error: any) {
+    throw truncateError(error);
+  }
+};
+
+const truncateError = (error: any): any => {
+  const message: string | undefined = error?.message;
+  if (typeof message !== 'string' || message.length <= MAX_ERROR_MESSAGE_LENGTH) {
+    return error;
+  }
+  console.error(`Full error message:\n${message}`);
+  return new Error(
+    `${message.slice(0, MAX_ERROR_MESSAGE_LENGTH)}\n... (truncated ${message.length - MAX_ERROR_MESSAGE_LENGTH} ` +
+      'characters; see the Lambda logs for the full message)',
+  );
+};
+
+const handleEvent: CdkCustomResourceHandler = async function (event) {
   const requestType = event.RequestType;
   const props = event.ResourceProperties as unknown as ScannerCustomResourceProps;
 

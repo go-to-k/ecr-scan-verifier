@@ -154,6 +154,10 @@ describe('findings-evaluator', () => {
 
         expect(result.hasVulnerabilities).toBe(false);
         expect(result.filteredSeverityCounts).toEqual({ LOW: 1 });
+        expect(result.inactiveFindingsCount).toBe(2);
+        expect(formatScanSummary(scanFindings, result, 'my-repo', 'v1')).toContain(
+          'Not evaluated (SUPPRESSED or CLOSED in Amazon Inspector): 2',
+        );
       });
 
       test('should evaluate ACTIVE findings and findings without a status', () => {

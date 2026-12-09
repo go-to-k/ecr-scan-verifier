@@ -19,27 +19,44 @@ import { Logger } from './logger';
 
 // CloudFormation rejects custom resource responses over 4096 bytes with
 // "Response object is too long", hiding the actual reason. The Provider
-// framework puts the error message into the response, so keep it well below that.
-const MAX_ERROR_MESSAGE_LENGTH = 2000;
+// framework builds the response `Reason` from the error message, a logs link,
+// and the stack trace minus its first line, so every message line after the
+// first appears twice. Budget the JSON-escaped message bytes accordingly.
+export const MAX_ERROR_MESSAGE_BYTES = 1500;
 
 export const handler: CdkCustomResourceHandler = async function (event, context, callback) {
   try {
     return await handleEvent(event, context, callback);
   } catch (error: any) {
-    throw truncateError(error);
+    throw toResponseSafeError(error);
   }
 };
 
-const truncateError = (error: any): any => {
-  const message: string | undefined = error?.message;
-  if (typeof message !== 'string' || message.length <= MAX_ERROR_MESSAGE_LENGTH) {
-    return error;
+const jsonBytes = (text: string): number => Buffer.byteLength(JSON.stringify(text));
+
+/**
+ * Returns an error whose message fits the response budget and whose stack has
+ * no frames, so the stack trace cannot push the response over the limit. The
+ * original error, with its full message and stack, is logged first.
+ */
+export const toResponseSafeError = (error: unknown): Error => {
+  console.error(error);
+  const message = error instanceof Error ? error.message : String(error);
+
+  let safeMessage = message;
+  if (jsonBytes(message) > MAX_ERROR_MESSAGE_BYTES) {
+    const suffix = '\n... (truncated; see the Lambda logs for the full message)';
+    // Slice by code points so a multi-byte character is never split.
+    let codePoints = Array.from(message);
+    do {
+      codePoints = codePoints.slice(0, Math.floor(codePoints.length * 0.9));
+      safeMessage = codePoints.join('') + suffix;
+    } while (jsonBytes(safeMessage) > MAX_ERROR_MESSAGE_BYTES);
   }
-  console.error(`Full error message:\n${message}`);
-  return new Error(
-    `${message.slice(0, MAX_ERROR_MESSAGE_LENGTH)}\n... (truncated ${message.length - MAX_ERROR_MESSAGE_LENGTH} ` +
-      'characters; see the Lambda logs for the full message)',
-  );
+
+  const safeError = new Error(safeMessage);
+  safeError.stack = `Error: ${safeMessage}`;
+  return safeError;
 };
 
 const handleEvent: CdkCustomResourceHandler = async function (event) {

@@ -106,25 +106,78 @@ describe('handler', () => {
     );
   });
 
-  test('should truncate long error messages so the custom resource response fits', async () => {
-    jest.spyOn(console, 'error').mockImplementation();
-    const longMessage = 'failed to verify signature\n'.repeat(300);
-    (ecrScan.waitForScanResults as jest.Mock).mockRejectedValueOnce(new Error(longMessage));
-    const event = {
-      ...baseEvent,
-      ResourceProperties: { ...baseEvent.ResourceProperties, startScan: 'false' },
+  describe('error responses fit the CloudFormation custom resource limit', () => {
+    // Reproduces how the error reaches CloudFormation: the Lambda runtime sends
+    // `trace: error.stack.split('\n')`, the CDK Provider framework builds
+    // `Reason` from the message, a logs link and `trace.slice(1)`, and
+    // cfn-response sends it in a JSON body that must be at most 4096 bytes.
+    const responseBodyBytes = (error: Error): number => {
+      const trace = (error.stack ?? '').split('\n');
+      const message = [error.message, '', `Logs: /aws/lambda/${'x'.repeat(64)}`, ''].join('\n');
+      const reason = [message, ...trace.slice(1)].join('\n');
+      return Buffer.byteLength(JSON.stringify({
+        Status: 'FAILED',
+        Reason: reason,
+        StackId: `arn:aws:cloudformation:us-east-1:123456789012:stack/${'s'.repeat(128)}/${'0'.repeat(36)}`,
+        RequestId: '0'.repeat(36),
+        PhysicalResourceId: 'AWSCDK::CustomResourceProviderFramework::CREATE_FAILED',
+        LogicalResourceId: 'L'.repeat(255),
+        NoEcho: false,
+        Data: {},
+      }));
     };
 
-    const error: Error = await handler(event, mockContext, mockCallback).then(
-      () => { throw new Error('expected a rejection'); },
-      (e) => e,
-    );
+    const rejectionOf = async (thrown: unknown): Promise<Error> => {
+      (ecrScan.waitForScanResults as jest.Mock).mockRejectedValueOnce(thrown);
+      const event = {
+        ...baseEvent,
+        ResourceProperties: { ...baseEvent.ResourceProperties, startScan: 'false' },
+      };
+      return handler(event, mockContext, mockCallback).then(
+        () => { throw new Error('expected a rejection'); },
+        (e) => e,
+      );
+    };
 
-    expect(longMessage.length).toBeGreaterThan(4096);
-    expect(error.message.length).toBeLessThan(2200);
-    expect(error.message.startsWith(longMessage.slice(0, 2000))).toBe(true);
-    expect(error.message).toContain('see the Lambda logs for the full message');
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(longMessage));
+    beforeEach(() => {
+      jest.spyOn(console, 'error').mockImplementation();
+    });
+
+    test.each([
+      ['many short lines', 'failed to verify signature\n'.repeat(300)],
+      ['one long line', 'x'.repeat(8000)],
+      ['multi-byte characters', 'イメージの署名を検証できませんでした。'.repeat(200)],
+      ['characters escaped in JSON', '"\t\\'.repeat(2000)],
+      ['a message just under the budget', 'a\n'.repeat(1490 / 3)],
+    ])('%s', async (_name, message) => {
+      const original = new Error(message);
+      const error = await rejectionOf(original);
+
+      expect(responseBodyBytes(error)).toBeLessThanOrEqual(4096);
+      expect(message.startsWith(error.message.split('\n... (truncated')[0])).toBe(true);
+      expect(console.error).toHaveBeenCalledWith(original);
+    });
+
+    test('keeps a short message unchanged but drops the stack frames', async () => {
+      const original = new Error('ECR image scan failed: Internal error');
+      const error = await rejectionOf(original);
+
+      expect(error.message).toBe('ECR image scan failed: Internal error');
+      expect(error.stack).toBe('Error: ECR image scan failed: Internal error');
+    });
+
+    test('marks a truncated message', async () => {
+      const error = await rejectionOf(new Error('x'.repeat(8000)));
+
+      expect(error.message).toContain('(truncated; see the Lambda logs for the full message)');
+    });
+
+    test('handles non-Error throws', async () => {
+      const error = await rejectionOf('y'.repeat(8000));
+
+      expect(error).toBeInstanceOf(Error);
+      expect(responseBodyBytes(error)).toBeLessThanOrEqual(4096);
+    });
   });
 
   test('should return early for Delete request', async () => {

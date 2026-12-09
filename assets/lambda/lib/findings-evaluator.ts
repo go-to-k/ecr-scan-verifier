@@ -4,6 +4,8 @@ export interface EvaluationResult {
   hasVulnerabilities: boolean;
   summary: string;
   filteredSeverityCounts: Record<string, number>;
+  /** Enhanced findings skipped because Amazon Inspector reports them as SUPPRESSED or CLOSED. */
+  inactiveFindingsCount?: number;
 }
 
 export const evaluateFindings = (
@@ -49,10 +51,13 @@ const evaluateEnhancedFindings = (
   severitySet: Set<string>,
   ignoreSet: Set<string>,
 ): EvaluationResult => {
+  // Honor Amazon Inspector suppression rules and closed findings, consistent
+  // with the findings-settle check, which compares ACTIVE findings only.
+  const isInactive = (status?: string) => status === 'SUPPRESSED' || status === 'CLOSED';
+  const inactiveFindingsCount = scanFindings.enhancedFindings.filter((f) => isInactive(f.status)).length;
+
   const filteredFindings = scanFindings.enhancedFindings.filter((f) => {
-    // Honor Amazon Inspector suppression rules and closed findings, consistent
-    // with the findings-settle check, which compares ACTIVE findings only.
-    if (f.status === 'SUPPRESSED' || f.status === 'CLOSED') return false;
+    if (isInactive(f.status)) return false;
     if (ignoreSet.has(f.findingArn || '')) return false;
     const vulnId = f.packageVulnerabilityDetails?.vulnerabilityId;
     if (vulnId && ignoreSet.has(vulnId)) return false;
@@ -71,7 +76,7 @@ const evaluateEnhancedFindings = (
   }
 
   const summary = formatSummary(filteredSeverityCounts);
-  return { hasVulnerabilities, summary, filteredSeverityCounts };
+  return { hasVulnerabilities, summary, filteredSeverityCounts, inactiveFindingsCount };
 };
 
 const formatSummary = (severityCounts: Record<string, number>): string => {
@@ -102,6 +107,12 @@ export const formatScanSummary = (
     lines.push(evaluation.summary);
   } else {
     lines.push('No vulnerabilities found.');
+  }
+
+  if (evaluation.inactiveFindingsCount) {
+    lines.push(
+      `Not evaluated (SUPPRESSED or CLOSED in Amazon Inspector): ${evaluation.inactiveFindingsCount}`,
+    );
   }
 
   return lines.join('\n');

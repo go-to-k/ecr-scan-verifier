@@ -353,8 +353,7 @@ describe('ecr-scan', () => {
     const scanResponse = (findings: any[], completedAt: Date = new Date()) => ({
       imageId: { imageDigest },
       imageScanStatus: { status: 'ACTIVE' },
-      imageScanCompletedAt: completedAt,
-      imageScanFindings: { enhancedFindings: findings },
+      imageScanFindings: { enhancedFindings: findings, imageScanCompletedAt: completedAt },
     });
 
     test('keeps polling until the findings list catches up with the aggregation', async () => {
@@ -444,32 +443,47 @@ describe('ecr-scan', () => {
 
     test('treats an empty list as no findings once the grace period has passed', async () => {
       inspectorMock.on(ListFindingAggregationsCommand).resolves({ responses: [] });
-      ecrMock
-        .on(DescribeImageScanFindingsCommand)
-        .resolves(scanResponse([], new Date(Date.now() - 121_000)));
+      ecrMock.on(DescribeImageScanFindingsCommand).resolves(scanResponse([]));
 
       const result = await waitForScanResults(
-        'my-repo', imageTag, 'ENHANCED', 0, 3, createMockLogger(), false, 120,
+        'my-repo', imageTag, 'ENHANCED', 0, 3, createMockLogger(), false, 0,
       );
 
       expect(result.enhancedFindings).toHaveLength(0);
     });
 
-    test('uses the grace period from the first time the scan was seen finished when imageScanCompletedAt is missing', async () => {
+    test('counts the grace period from when the scan is first seen finished, not from the scan completion time', async () => {
+      // A scan that completed long ago (e.g. an image being rescanned by continuous
+      // scanning) must still get the full grace period to publish its findings.
       inspectorMock.on(ListFindingAggregationsCommand).resolves({ responses: [] });
-      ecrMock.on(DescribeImageScanFindingsCommand).resolves({
-        ...scanResponse([]),
-        imageScanCompletedAt: undefined,
-      });
+      ecrMock.on(DescribeImageScanFindingsCommand).resolves(scanResponse([], new Date(0)));
 
       await expect(
         waitForScanResults('my-repo', imageTag, 'ENHANCED', 0, 3, createMockLogger(), false, 120),
       ).rejects.toThrow('did not finish publishing its findings in time');
+    });
 
-      const result = await waitForScanResults(
-        'my-repo', imageTag, 'ENHANCED', 0, 3, createMockLogger(), false, 0,
-      );
-      expect(result.enhancedFindings).toHaveLength(0);
+    test('waits across polls until the grace period passes', async () => {
+      jest.useFakeTimers({ doNotFake: ['setTimeout', 'setImmediate', 'nextTick'] });
+      try {
+        inspectorMock.on(ListFindingAggregationsCommand).resolves({ responses: [] });
+        let calls = 0;
+        ecrMock.on(DescribeImageScanFindingsCommand).callsFake(() => {
+          // Each poll moves the clock 50 seconds forward.
+          if (calls++ > 0) jest.setSystemTime(Date.now() + 50_000);
+          return scanResponse([], new Date(0));
+        });
+
+        const result = await waitForScanResults(
+          'my-repo', imageTag, 'ENHANCED', 0, 10, createMockLogger(), false, 120,
+        );
+
+        expect(result.enhancedFindings).toHaveLength(0);
+        // First seen at poll 1, then +50s per poll: 50, 100, 150 -> passes at poll 4.
+        expect(calls).toBe(4);
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     test('keeps waiting when the list has active findings but the aggregation is not ready, even after the grace period', async () => {
@@ -647,7 +661,6 @@ describe('ecr-scan', () => {
         .resolves({
           imageId: { imageDigest },
           imageScanStatus: { status: 'ACTIVE' },
-          imageScanCompletedAt: new Date(0),
           imageScanFindings: {
             enhancedFindings: [],
             findingSeverityCounts: {},
@@ -670,7 +683,7 @@ describe('ecr-scan', () => {
       });
 
       const result = await waitForScanResults(
-        'my-repo', imageTag, 'ENHANCED', 0, 5, createMockLogger(), true,
+        'my-repo', imageTag, 'ENHANCED', 0, 5, createMockLogger(), true, 0,
       );
 
       expect(result.status).toBe('ACTIVE');

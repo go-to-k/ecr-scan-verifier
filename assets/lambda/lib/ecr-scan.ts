@@ -223,7 +223,10 @@ export const waitForScanResults = async (
  * The aggregation also stays empty for an image without (active) findings,
  * which cannot be told apart from "not ready yet". In that case the image is
  * treated as having no findings only when the list has no active findings
- * either and the grace period has passed since the scan finished. If the list
+ * either and the grace period has passed since this invocation first saw the
+ * scan finished. That moment, not the scan completion time, starts the grace
+ * period, so a rescan of an image scanned long ago still gets the full period
+ * to publish its findings. If the list
  * already has active findings, the aggregation is just not ready yet, so this
  * keeps waiting instead.
  */
@@ -280,19 +283,18 @@ const areEnhancedFindingsSettled = async (
     return false;
   }
 
-  const completedAt = result.rawResponse.imageScanCompletedAt?.getTime() ?? scanFinishedFirstSeenAt;
-  const elapsedSeconds = (Date.now() - completedAt) / 1000;
+  const elapsedSeconds = (Date.now() - scanFinishedFirstSeenAt) / 1000;
   if (elapsedSeconds >= findingsGracePeriodSeconds) {
     logger.log(
       `No active findings and no Amazon Inspector aggregation ${Math.floor(elapsedSeconds)}s after ` +
-        `the scan finished (grace period: ${findingsGracePeriodSeconds}s). Treating the image as having no findings.`,
+        `the scan was first seen finished (grace period: ${findingsGracePeriodSeconds}s). Treating the image as having no findings.`,
     );
     return true;
   }
 
   logger.log(
     `No active findings and no Amazon Inspector aggregation yet ${Math.floor(elapsedSeconds)}s after ` +
-      `the scan finished. Waiting up to the grace period (${findingsGracePeriodSeconds}s) before ` +
+      `the scan was first seen finished. Waiting up to the grace period (${findingsGracePeriodSeconds}s) before ` +
       'treating the image as having no findings.',
   );
   return false;

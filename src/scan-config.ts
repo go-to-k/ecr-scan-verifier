@@ -46,7 +46,7 @@ export interface EnhancedScanConfigOptions {
   readonly sbomOutput?: SbomOutput;
 
   /**
-   * How long to wait, after the scan finishes, before treating an image as
+   * How long to wait, once the scan is seen finished, before treating an image as
    * having no findings.
    *
    * Amazon Inspector reports the scan as finished before it has published all
@@ -55,7 +55,9 @@ export interface EnhancedScanConfigOptions {
    * active findings, Amazon Inspector returns no aggregation at all, which cannot
    * be told apart from an aggregation that is not ready yet. In that case the
    * image is treated as having no findings once this period has passed since the
-   * scan finished and the findings list is still empty.
+   * Scanner Lambda first saw the scan finished and the findings list is still
+   * empty. Every deployment of an image without active findings therefore waits
+   * this long, including redeployments of images scanned long ago.
    *
    * AWS does not document an upper bound for this delay. Increase this value if
    * Amazon Inspector publishes findings slowly in your environment. It must be

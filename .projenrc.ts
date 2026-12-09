@@ -133,6 +133,10 @@ addIntegTasks('integ:signature', 'test/integ/signature');
 project.projectBuild.compileTask.prependExec('pnpm install --frozen-lockfile && pnpm build', {
   cwd: 'assets/lambda',
 });
+// The Lambda bundle is built with esbuild and its tests run through ts-jest,
+// neither of which type-checks, so a wrong SDK field name would only show up
+// at runtime. Type-check the Lambda sources and tests as part of compile.
+project.projectBuild.compileTask.exec('tsc --noEmit --skipLibCheck -p assets/lambda/tsconfig.json');
 project.projectBuild.testTask.spawn(integ);
 
 // CI counterpart of the local /verify-integ-docs skill + integ-docs-gate hook.

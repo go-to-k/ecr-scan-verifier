@@ -189,6 +189,8 @@ export interface EcrScanVerifierProps {
 const POLLING_TIMEOUT_MAX_SECONDS = 840;
 const POLLING_TIMEOUT_DEFAULT_SECONDS = 840;
 const FINDINGS_GRACE_PERIOD_MAX_SECONDS = 840;
+// Keep in sync with DEFAULT_FINDINGS_GRACE_PERIOD_SECONDS in assets/lambda/lib/ecr-scan.ts
+const FINDINGS_GRACE_PERIOD_DEFAULT_SECONDS = 120;
 const MEMORY_SIZE_MIN_MB = 128;
 const MEMORY_SIZE_MAX_MB = 10240;
 const MEMORY_SIZE_DEFAULT_MB = 512;
@@ -268,14 +270,17 @@ export class EcrScanVerifier extends Construct {
         `findingsGracePeriod must be between 0 and ${FINDINGS_GRACE_PERIOD_MAX_SECONDS} seconds, got ${findingsGracePeriodSeconds}.`,
       );
     }
+    const effectiveGracePeriodSeconds =
+      findingsGracePeriodSeconds ?? FINDINGS_GRACE_PERIOD_DEFAULT_SECONDS;
     if (
-      findingsGracePeriodSeconds !== undefined &&
-      !Token.isUnresolved(findingsGracePeriodSeconds) &&
-      findingsGracePeriodSeconds >= pollingTimeoutSeconds
+      scanConfigOutput.scanType === 'ENHANCED' &&
+      !Token.isUnresolved(effectiveGracePeriodSeconds) &&
+      effectiveGracePeriodSeconds >= pollingTimeoutSeconds
     ) {
       throw new Error(
-        `findingsGracePeriod (${findingsGracePeriodSeconds} seconds) must be shorter than pollingTimeout ` +
-          `(${pollingTimeoutSeconds} seconds); otherwise images without findings always time out.`,
+        `findingsGracePeriod (${effectiveGracePeriodSeconds} seconds) must be shorter than pollingTimeout ` +
+          `(${pollingTimeoutSeconds} seconds); otherwise images without findings always time out. ` +
+          'Increase pollingTimeout or decrease findingsGracePeriod.',
       );
     }
 

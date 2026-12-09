@@ -704,8 +704,8 @@ image is treated as having no findings once this period has passed since the
 scan finished and the findings list is still empty.
 
 AWS does not document an upper bound for this delay. Increase this value if
-Amazon Inspector publishes findings slowly in your environment. It is
-bounded by `pollingTimeout`.
+Amazon Inspector publishes findings slowly in your environment. It must be
+shorter than `pollingTimeout`.
 
 Must be between 0 and 840 seconds (14 minutes).
 

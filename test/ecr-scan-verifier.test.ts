@@ -829,6 +829,26 @@ describe('EcrScanVerifier', () => {
       );
     });
 
+    test('throws when the default findingsGracePeriod is not shorter than pollingTimeout', () => {
+      expect(() => {
+        new EcrScanVerifier(stack, 'Scanner', {
+          repository,
+          scanConfig: ScanConfig.enhanced(),
+          pollingTimeout: Duration.minutes(2),
+        });
+      }).toThrow(/findingsGracePeriod \(120 seconds\) must be shorter than pollingTimeout \(120 seconds\)/);
+    });
+
+    test('does not check the grace period for basic scanning', () => {
+      expect(() => {
+        new EcrScanVerifier(stack, 'Scanner', {
+          repository,
+          scanConfig: ScanConfig.basic(),
+          pollingTimeout: Duration.minutes(1),
+        });
+      }).not.toThrow();
+    });
+
     test('grants ListFindingAggregations to ScanConfig.basic() without startScan', () => {
       new EcrScanVerifier(stack, 'Scanner', {
         repository,

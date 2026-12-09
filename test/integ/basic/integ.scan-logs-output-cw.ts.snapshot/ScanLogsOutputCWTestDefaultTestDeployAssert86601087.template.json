@@ -48,7 +48,7 @@
     "outputPaths": [
      "events.0.message"
     ],
-    "salt": "1792744632930"
+    "salt": "1796806971275"
    },
    "UpdateReplacePolicy": "Delete",
    "DeletionPolicy": "Delete"
@@ -429,7 +429,7 @@
      "logStreams.0.logStreamName",
      "logStreams.1.logStreamName"
     ],
-    "salt": "1792744632933"
+    "salt": "1796806971276"
    },
    "UpdateReplacePolicy": "Delete",
    "DeletionPolicy": "Delete"

@@ -817,6 +817,44 @@ describe('EcrScanVerifier', () => {
       });
     });
 
+    test('throws when findingsGracePeriod is not shorter than pollingTimeout', () => {
+      expect(() => {
+        new EcrScanVerifier(stack, 'Scanner', {
+          repository,
+          scanConfig: ScanConfig.enhanced({ findingsGracePeriod: Duration.minutes(5) }),
+          pollingTimeout: Duration.minutes(5),
+        });
+      }).toThrow(
+        /findingsGracePeriod \(300 seconds\) must be shorter than pollingTimeout \(300 seconds\)/,
+      );
+    });
+
+    test('grants ListFindingAggregations to ScanConfig.basic() without startScan', () => {
+      new EcrScanVerifier(stack, 'Scanner', {
+        repository,
+        scanConfig: ScanConfig.basic({ startScan: false }),
+      });
+
+      const template = Template.fromStack(stack);
+      template.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({ Action: 'inspector2:ListFindingAggregations', Resource: '*' }),
+          ]),
+        },
+      });
+    });
+
+    test('does not grant ListFindingAggregations to ScanConfig.basic() with startScan', () => {
+      new EcrScanVerifier(stack, 'Scanner', {
+        repository,
+        scanConfig: ScanConfig.basic(),
+      });
+
+      const template = Template.fromStack(stack);
+      expect(JSON.stringify(template.toJSON())).not.toContain('inspector2:ListFindingAggregations');
+    });
+
     test('throws when findingsGracePeriod is above the upper bound', () => {
       expect(() => {
         new EcrScanVerifier(stack, 'Scanner', {

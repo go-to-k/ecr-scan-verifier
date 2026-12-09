@@ -76,7 +76,7 @@ fail-fast — it degrades to the old polling behavior instead.
 | 3 | `enhanced()` | BASIC | — (registry scan type alone is decisive) | **Fail immediately**: `Enhanced scanning (Amazon Inspector) is not enabled for this registry...` |
 | 4 | `basic({startScan: false})` | BASIC | `scanOnPush: true` | **Keep polling** |
 | 5 | `basic({startScan: false})` | BASIC | `scanOnPush: false` | **Fail immediately**: `Scan on push is not enabled for repository 'X'...` |
-| 6 | `basic({startScan: false})` | ENHANCED | Covered (as in #1) | **Keep polling** — Inspector results are readable through the same `DescribeImageScanFindings` API |
+| 6 | `basic({startScan: false})` | ENHANCED | Covered (as in #1) | **Keep polling** — Inspector results are readable through the same `DescribeImageScanFindings` API. Once the scan finishes, the handler reads the registry scan type and waits for the findings to settle as for #1 (see README, *Waiting for Enhanced Scanning Findings*) |
 | 7 | `basic({startScan: false})` | ENHANCED | Not covered (as in #2) | **Fail immediately** (same error as #2) |
 
 Only #2, #3, #5 and #7 fail fast — exactly the states where the configuration proves

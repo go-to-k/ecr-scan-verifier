@@ -319,7 +319,9 @@ Amazon Inspector reports a scan as finished (`COMPLETE` / `ACTIVE`) before it ha
 - When Amazon Inspector's finding aggregation (`inspector2:ListFindingAggregations`) is available for the image, the construct waits until the active findings in the list catch up with the aggregated counts (in total, and for CRITICAL / HIGH / MEDIUM).
 - For an image without active findings, Amazon Inspector returns no aggregation, which cannot be told apart from an aggregation that is not ready yet. The image is treated as having no findings only when the findings list has no active findings either and `findingsGracePeriod` (2 minutes by default) has passed since the scan finished. If the list already has active findings, the construct keeps waiting for the aggregation instead.
 
-The grace period is counted from the scan completion time, so it only delays deployments right after a new image without findings is pushed. AWS does not document how long Amazon Inspector can take to publish findings, so this zero-findings decision is time-based; increase `findingsGracePeriod` if Amazon Inspector is slow in your environment. If the findings do not settle within `pollingTimeout`, the deployment fails.
+The same wait applies to `ScanConfig.basic({ startScan: false })` when the registry actually uses Enhanced scanning, since it then reads Amazon Inspector's findings too.
+
+The grace period is counted from the scan completion time, so it only delays deployments right after a new image without findings is pushed. For the same reason, an image whose scan finished long ago is evaluated immediately, so a continuous-scanning rescan of an existing image that is still being published when the deployment runs is not covered by the grace period. AWS does not document how long Amazon Inspector can take to publish findings, so this zero-findings decision is time-based; increase `findingsGracePeriod` if Amazon Inspector is slow in your environment. If the findings do not settle within `pollingTimeout`, the deployment fails.
 
 ```ts
 new EcrScanVerifier(this, 'Scanner', {

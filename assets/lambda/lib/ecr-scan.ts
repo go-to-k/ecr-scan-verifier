@@ -103,6 +103,7 @@ export const waitForScanResults = async (
   const imageIdentifier = buildImageIdentifier(imageTag);
   let scanCoverageChecked = false;
   let scanFinishedFirstSeenAt: number | undefined;
+  let enhancedRegistry: boolean | undefined;
 
   for (let attempt = 0; attempt < pollingMaxRetries; attempt++) {
     logger.log(`Polling scan results (attempt ${attempt + 1}/${pollingMaxRetries})...`);
@@ -112,7 +113,9 @@ export const waitForScanResults = async (
       const status = result.rawResponse.imageScanStatus?.status;
 
       if (status === 'COMPLETE' || status === 'ACTIVE') {
-        if (scanType !== 'ENHANCED') {
+        enhancedRegistry ??=
+          scanType === 'ENHANCED' || (checkScanCoverage && (await isRegistryEnhanced(logger)));
+        if (!enhancedRegistry) {
           logger.log(`Scan completed with status: ${status}`);
           return result;
         }
@@ -293,6 +296,26 @@ const areEnhancedFindingsSettled = async (
       'treating the image as having no findings.',
   );
   return false;
+};
+
+/**
+ * `ScanConfig.basic({ startScan: false })` also works on an Enhanced scanning
+ * registry, where it reads Amazon Inspector's findings through the same API, so
+ * the findings must settle there too. When the registry scan type cannot be
+ * read, assume Enhanced: waiting for the findings only delays a Basic result,
+ * while skipping the wait could let an incomplete Enhanced result pass.
+ */
+const isRegistryEnhanced = async (logger: Logger): Promise<boolean> => {
+  try {
+    const response = await ecrClient.send(new GetRegistryScanningConfigurationCommand({}));
+    return response.scanningConfiguration?.scanType !== ScanType.BASIC;
+  } catch (error: any) {
+    logger.warn(
+      `Could not read the registry scan type: ${error.message || error}. ` +
+        'Waiting for Enhanced scanning findings to settle to be safe.',
+    );
+    return true;
+  }
 };
 
 const getAggregatedSeverityCounts = async (

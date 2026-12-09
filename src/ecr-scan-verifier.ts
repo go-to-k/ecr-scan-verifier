@@ -268,6 +268,16 @@ export class EcrScanVerifier extends Construct {
         `findingsGracePeriod must be between 0 and ${FINDINGS_GRACE_PERIOD_MAX_SECONDS} seconds, got ${findingsGracePeriodSeconds}.`,
       );
     }
+    if (
+      findingsGracePeriodSeconds !== undefined &&
+      !Token.isUnresolved(findingsGracePeriodSeconds) &&
+      findingsGracePeriodSeconds >= pollingTimeoutSeconds
+    ) {
+      throw new Error(
+        `findingsGracePeriod (${findingsGracePeriodSeconds} seconds) must be shorter than pollingTimeout ` +
+          `(${pollingTimeoutSeconds} seconds); otherwise images without findings always time out.`,
+      );
+    }
 
     // Validate: signatureOnly requires signatureVerification
     if (scanConfigOutput.scanType === 'SIGNATURE_ONLY' && !props.signatureVerification) {
@@ -304,6 +314,17 @@ export class EcrScanVerifier extends Construct {
             'inspector2:ListFindings',
             'inspector2:ListFindingAggregations',
           ],
+          resources: ['*'],
+        }),
+      );
+    }
+
+    // ScanConfig.basic({ startScan: false }) may read Amazon Inspector findings
+    // on an Enhanced scanning registry, so it must wait for them to settle too.
+    if (scanConfigOutput.scanType === 'BASIC' && !scanConfigOutput.startScan) {
+      customResourceLambda.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['inspector2:ListFindingAggregations'],
           resources: ['*'],
         }),
       );

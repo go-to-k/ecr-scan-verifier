@@ -490,6 +490,69 @@ describe('ecr-scan', () => {
       expect(ecrMock.commandCalls(DescribeImageScanFindingsCommand)).toHaveLength(2);
     });
 
+    test('accepts a findings list longer than the aggregation', async () => {
+      inspectorMock.on(ListFindingAggregationsCommand).resolves(aggregationResponse({ all: 1, high: 1 }));
+      ecrMock.on(DescribeImageScanFindingsCommand).resolves(scanResponse([
+        activeFinding('HIGH', 'CVE-1'),
+        activeFinding('CRITICAL', 'CVE-2'),
+      ]));
+
+      const result = await waitForScanResults('my-repo', imageTag, 'ENHANCED', 0, 3, createMockLogger());
+
+      expect(result.enhancedFindings).toHaveLength(2);
+    });
+
+    test('waits for the findings to settle with ScanConfig.basic() on an Enhanced scanning registry', async () => {
+      ecrMock.on(GetRegistryScanningConfigurationCommand).resolves({
+        scanningConfiguration: { scanType: 'ENHANCED', rules: [] },
+      });
+      inspectorMock.on(ListFindingAggregationsCommand).resolves(aggregationResponse({ all: 2, critical: 1, high: 1 }));
+      ecrMock
+        .on(DescribeImageScanFindingsCommand)
+        .resolvesOnce(scanResponse([]))
+        .resolves(scanResponse([activeFinding('HIGH', 'CVE-1'), activeFinding('CRITICAL', 'CVE-2')]));
+
+      const result = await waitForScanResults(
+        'my-repo', imageTag, 'BASIC', 0, 5, createMockLogger(), true,
+      );
+
+      expect(result.enhancedFindings).toHaveLength(2);
+      expect(ecrMock.commandCalls(DescribeImageScanFindingsCommand)).toHaveLength(2);
+      expect(ecrMock.commandCalls(GetRegistryScanningConfigurationCommand as any)).toHaveLength(1);
+    });
+
+    test('does not wait with ScanConfig.basic() on a Basic scanning registry', async () => {
+      ecrMock.on(GetRegistryScanningConfigurationCommand).resolves({
+        scanningConfiguration: { scanType: 'BASIC', rules: [] },
+      });
+      ecrMock.on(DescribeImageScanFindingsCommand).resolves({
+        imageScanStatus: { status: 'COMPLETE' },
+        imageScanFindings: { findings: [] },
+      });
+
+      await waitForScanResults('my-repo', imageTag, 'BASIC', 0, 3, createMockLogger(), true);
+
+      expect(inspectorMock.commandCalls(ListFindingAggregationsCommand)).toHaveLength(0);
+    });
+
+    test('waits for the findings to settle when the registry scan type cannot be read', async () => {
+      const accessDenied = new Error('not authorized');
+      accessDenied.name = 'AccessDeniedException';
+      ecrMock.on(GetRegistryScanningConfigurationCommand).rejects(accessDenied);
+      inspectorMock.on(ListFindingAggregationsCommand).resolves(aggregationResponse({ all: 1, critical: 1 }));
+      ecrMock
+        .on(DescribeImageScanFindingsCommand)
+        .resolvesOnce(scanResponse([]))
+        .resolves(scanResponse([activeFinding('CRITICAL', 'CVE-1')]));
+
+      const result = await waitForScanResults(
+        'my-repo', imageTag, 'BASIC', 0, 5, createMockLogger(), true,
+      );
+
+      expect(result.enhancedFindings).toHaveLength(1);
+      expect(ecrMock.commandCalls(DescribeImageScanFindingsCommand)).toHaveLength(2);
+    });
+
     test('does not call ListFindingAggregations for basic scanning', async () => {
       ecrMock.on(DescribeImageScanFindingsCommand).resolves({
         imageScanStatus: { status: 'COMPLETE' },

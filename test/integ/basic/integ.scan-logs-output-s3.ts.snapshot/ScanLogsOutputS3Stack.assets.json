@@ -27,7 +27,7 @@
         }
       }
     },
-    "99deaf813c527a45411b4a89f9498bb440f9d52649b41565a076afa45f4ed7a3": {
+    "d3559cc21a9cb23ce0b1938e95dc87e72a6309a1079073a165cf957f8e995392": {
       "source": {
         "path": "ScanLogsOutputS3Stack.template.json",
         "packaging": "file"
@@ -35,7 +35,7 @@
       "destinations": {
         "current_account-current_region": {
           "bucketName": "cdk-hnb659fds-assets-${AWS::AccountId}-${AWS::Region}",
-          "objectKey": "99deaf813c527a45411b4a89f9498bb440f9d52649b41565a076afa45f4ed7a3.json",
+          "objectKey": "d3559cc21a9cb23ce0b1938e95dc87e72a6309a1079073a165cf957f8e995392.json",
           "assumeRoleArn": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-file-publishing-role-${AWS::AccountId}-${AWS::Region}"
         }
       }
@@ -55,9 +55,9 @@
         }
       }
     },
-    "c06f97f08204d21a1fb89c76aaefad3bc7e8ca987a0ba678b1d6e7e11511f354": {
+    "0597ff18ba6640b7fd79256af8a6c640cefc7f8461f417ff9e439ad40012236b": {
       "source": {
-        "directory": "asset.c06f97f08204d21a1fb89c76aaefad3bc7e8ca987a0ba678b1d6e7e11511f354",
+        "directory": "asset.0597ff18ba6640b7fd79256af8a6c640cefc7f8461f417ff9e439ad40012236b",
         "dockerBuildArgs": {
           "TARGETARCH": "arm64",
           "LAMBDA_ARCH": "arm64"
@@ -67,7 +67,7 @@
       "destinations": {
         "current_account-current_region": {
           "repositoryName": "cdk-hnb659fds-container-assets-${AWS::AccountId}-${AWS::Region}",
-          "imageTag": "c06f97f08204d21a1fb89c76aaefad3bc7e8ca987a0ba678b1d6e7e11511f354",
+          "imageTag": "0597ff18ba6640b7fd79256af8a6c640cefc7f8461f417ff9e439ad40012236b",
           "assumeRoleArn": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-image-publishing-role-${AWS::AccountId}-${AWS::Region}"
         }
       }

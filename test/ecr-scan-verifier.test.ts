@@ -125,7 +125,11 @@ describe('EcrScanVerifier', () => {
           PolicyDocument: {
             Statement: Match.arrayWith([
               {
-                Action: ['inspector2:ListCoverage', 'inspector2:ListFindings'],
+                Action: [
+                  'inspector2:ListCoverage',
+                  'inspector2:ListFindings',
+                  'inspector2:ListFindingAggregations',
+                ],
                 Effect: 'Allow',
                 Resource: '*',
               },
@@ -149,7 +153,11 @@ describe('EcrScanVerifier', () => {
           PolicyDocument: {
             Statement: Match.arrayWith([
               {
-                Action: ['inspector2:ListCoverage', 'inspector2:ListFindings'],
+                Action: [
+                  'inspector2:ListCoverage',
+                  'inspector2:ListFindings',
+                  'inspector2:ListFindingAggregations',
+                ],
                 Effect: 'Allow',
                 Resource: '*',
               },
@@ -769,6 +777,113 @@ describe('EcrScanVerifier', () => {
           architecture: Architecture.custom('mips64'),
         });
       }).toThrow(/Unsupported architecture/);
+    });
+  });
+
+  describe('findingsGracePeriod', () => {
+    test('does not set findingsGracePeriodSeconds by default', () => {
+      new EcrScanVerifier(stack, 'Scanner', {
+        repository,
+        scanConfig: ScanConfig.enhanced(),
+      });
+
+      const template = Template.fromStack(stack);
+      template.hasResourceProperties('Custom::EcrScanVerifier', {
+        findingsGracePeriodSeconds: Match.absent(),
+      });
+    });
+
+    test('passes custom findingsGracePeriod to the custom resource', () => {
+      new EcrScanVerifier(stack, 'Scanner', {
+        repository,
+        scanConfig: ScanConfig.enhanced({ findingsGracePeriod: Duration.minutes(5) }),
+      });
+
+      const template = Template.fromStack(stack);
+      template.hasResourceProperties('Custom::EcrScanVerifier', {
+        findingsGracePeriodSeconds: '300',
+      });
+    });
+
+    test('accepts zero', () => {
+      new EcrScanVerifier(stack, 'Scanner', {
+        repository,
+        scanConfig: ScanConfig.enhanced({ findingsGracePeriod: Duration.seconds(0) }),
+      });
+
+      const template = Template.fromStack(stack);
+      template.hasResourceProperties('Custom::EcrScanVerifier', {
+        findingsGracePeriodSeconds: '0',
+      });
+    });
+
+    test('throws when findingsGracePeriod is not shorter than pollingTimeout', () => {
+      expect(() => {
+        new EcrScanVerifier(stack, 'Scanner', {
+          repository,
+          scanConfig: ScanConfig.enhanced({ findingsGracePeriod: Duration.minutes(5) }),
+          pollingTimeout: Duration.minutes(5),
+        });
+      }).toThrow(
+        /findingsGracePeriod \(300 seconds\) must be shorter than pollingTimeout \(300 seconds\)/,
+      );
+    });
+
+    test('throws when the default findingsGracePeriod is not shorter than pollingTimeout', () => {
+      expect(() => {
+        new EcrScanVerifier(stack, 'Scanner', {
+          repository,
+          scanConfig: ScanConfig.enhanced(),
+          pollingTimeout: Duration.minutes(2),
+        });
+      }).toThrow(
+        /findingsGracePeriod \(120 seconds\) must be shorter than pollingTimeout \(120 seconds\)/,
+      );
+    });
+
+    test('does not check the grace period for basic scanning', () => {
+      expect(() => {
+        new EcrScanVerifier(stack, 'Scanner', {
+          repository,
+          scanConfig: ScanConfig.basic(),
+          pollingTimeout: Duration.minutes(1),
+        });
+      }).not.toThrow();
+    });
+
+    test('grants ListFindingAggregations to ScanConfig.basic() without startScan', () => {
+      new EcrScanVerifier(stack, 'Scanner', {
+        repository,
+        scanConfig: ScanConfig.basic({ startScan: false }),
+      });
+
+      const template = Template.fromStack(stack);
+      template.hasResourceProperties('AWS::IAM::Policy', {
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({ Action: 'inspector2:ListFindingAggregations', Resource: '*' }),
+          ]),
+        },
+      });
+    });
+
+    test('does not grant ListFindingAggregations to ScanConfig.basic() with startScan', () => {
+      new EcrScanVerifier(stack, 'Scanner', {
+        repository,
+        scanConfig: ScanConfig.basic(),
+      });
+
+      const template = Template.fromStack(stack);
+      expect(JSON.stringify(template.toJSON())).not.toContain('inspector2:ListFindingAggregations');
+    });
+
+    test('throws when findingsGracePeriod is above the upper bound', () => {
+      expect(() => {
+        new EcrScanVerifier(stack, 'Scanner', {
+          repository,
+          scanConfig: ScanConfig.enhanced({ findingsGracePeriod: Duration.seconds(841) }),
+        });
+      }).toThrow(/findingsGracePeriod must be between 0 and 840 seconds/);
     });
   });
 

@@ -134,6 +134,9 @@
         },
         {
           "exec": "jsii --silence-warnings=reserved-word"
+        },
+        {
+          "exec": "tsc --noEmit --skipLibCheck -p assets/lambda/tsconfig.json"
         }
       ]
     },

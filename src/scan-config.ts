@@ -1,3 +1,4 @@
+import { Duration } from 'aws-cdk-lib';
 import { SbomOutput } from './sbom-output';
 
 /**
@@ -43,6 +44,30 @@ export interface EnhancedScanConfigOptions {
    * @default - no SBOM output
    */
   readonly sbomOutput?: SbomOutput;
+
+  /**
+   * How long to wait, once the scan is seen finished, before treating an image as
+   * having no findings.
+   *
+   * Amazon Inspector reports the scan as finished before it has published all
+   * findings, so the construct waits until the findings list matches Amazon
+   * Inspector's finding aggregation before evaluating it. For an image without
+   * active findings, Amazon Inspector returns no aggregation at all, which cannot
+   * be told apart from an aggregation that is not ready yet. In that case the
+   * image is treated as having no findings once this period has passed since the
+   * Scanner Lambda first saw the scan finished and the findings list is still
+   * empty. Every deployment of an image without active findings therefore waits
+   * this long, including redeployments of images scanned long ago.
+   *
+   * AWS does not document an upper bound for this delay. Increase this value if
+   * Amazon Inspector publishes findings slowly in your environment. It must be
+   * shorter than `pollingTimeout`.
+   *
+   * Must be between 0 and 840 seconds (14 minutes).
+   *
+   * @default Duration.minutes(2)
+   */
+  readonly findingsGracePeriod?: Duration;
 }
 
 /**
@@ -70,6 +95,12 @@ export interface ScanConfigBindOutput {
    * SBOM output configuration (Enhanced scanning only).
    */
   readonly sbomOutput?: SbomOutput;
+
+  /**
+   * How long to wait before treating an image as having no findings
+   * (Enhanced scanning only).
+   */
+  readonly findingsGracePeriod?: Duration;
 }
 
 /**
@@ -141,10 +172,12 @@ class BasicScanConfig extends ScanConfig {
 
 class EnhancedScanConfig extends ScanConfig {
   private readonly sbomOutput?: SbomOutput;
+  private readonly findingsGracePeriod?: Duration;
 
   constructor(options?: EnhancedScanConfigOptions) {
     super();
     this.sbomOutput = options?.sbomOutput;
+    this.findingsGracePeriod = options?.findingsGracePeriod;
   }
 
   public bind(): ScanConfigBindOutput {
@@ -152,6 +185,7 @@ class EnhancedScanConfig extends ScanConfig {
       scanType: 'ENHANCED',
       startScan: false,
       sbomOutput: this.sbomOutput,
+      findingsGracePeriod: this.findingsGracePeriod,
     };
   }
 }

@@ -240,7 +240,10 @@
        ]
       },
       {
-       "Action": "ecr:GetRegistryScanningConfiguration",
+       "Action": [
+        "ecr:GetRegistryScanningConfiguration",
+        "inspector2:ListFindingAggregations"
+       ],
        "Effect": "Allow",
        "Resource": "*"
       },
@@ -270,7 +273,7 @@
     ],
     "Code": {
      "ImageUri": {
-      "Fn::Sub": "${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/cdk-hnb659fds-container-assets-${AWS::AccountId}-${AWS::Region}:c06f97f08204d21a1fb89c76aaefad3bc7e8ca987a0ba678b1d6e7e11511f354"
+      "Fn::Sub": "${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/cdk-hnb659fds-container-assets-${AWS::AccountId}-${AWS::Region}:0597ff18ba6640b7fd79256af8a6c640cefc7f8461f417ff9e439ad40012236b"
      }
     },
     "MemorySize": 512,

@@ -188,6 +188,9 @@ export interface EcrScanVerifierProps {
 
 const POLLING_TIMEOUT_MAX_SECONDS = 840;
 const POLLING_TIMEOUT_DEFAULT_SECONDS = 840;
+const FINDINGS_GRACE_PERIOD_MAX_SECONDS = 840;
+// Keep in sync with DEFAULT_FINDINGS_GRACE_PERIOD_SECONDS in assets/lambda/lib/ecr-scan.ts
+const FINDINGS_GRACE_PERIOD_DEFAULT_SECONDS = 120;
 const MEMORY_SIZE_MIN_MB = 128;
 const MEMORY_SIZE_MAX_MB = 10240;
 const MEMORY_SIZE_DEFAULT_MB = 512;
@@ -256,6 +259,31 @@ export class EcrScanVerifier extends Construct {
 
     const scanConfigOutput = props.scanConfig.bind();
 
+    const findingsGracePeriodSeconds = scanConfigOutput.findingsGracePeriod?.toSeconds();
+    if (
+      findingsGracePeriodSeconds !== undefined &&
+      !Token.isUnresolved(findingsGracePeriodSeconds) &&
+      (findingsGracePeriodSeconds < 0 ||
+        findingsGracePeriodSeconds > FINDINGS_GRACE_PERIOD_MAX_SECONDS)
+    ) {
+      throw new Error(
+        `findingsGracePeriod must be between 0 and ${FINDINGS_GRACE_PERIOD_MAX_SECONDS} seconds, got ${findingsGracePeriodSeconds}.`,
+      );
+    }
+    const effectiveGracePeriodSeconds =
+      findingsGracePeriodSeconds ?? FINDINGS_GRACE_PERIOD_DEFAULT_SECONDS;
+    if (
+      scanConfigOutput.scanType === 'ENHANCED' &&
+      !Token.isUnresolved(effectiveGracePeriodSeconds) &&
+      effectiveGracePeriodSeconds >= pollingTimeoutSeconds
+    ) {
+      throw new Error(
+        `findingsGracePeriod (${effectiveGracePeriodSeconds} seconds) must be shorter than pollingTimeout ` +
+          `(${pollingTimeoutSeconds} seconds); otherwise images without findings always time out. ` +
+          'Increase pollingTimeout or decrease findingsGracePeriod.',
+      );
+    }
+
     // Validate: signatureOnly requires signatureVerification
     if (scanConfigOutput.scanType === 'SIGNATURE_ONLY' && !props.signatureVerification) {
       throw new Error('ScanConfig.signatureOnly() requires signatureVerification to be specified.');
@@ -286,7 +314,22 @@ export class EcrScanVerifier extends Construct {
     if (scanConfigOutput.scanType === 'ENHANCED') {
       customResourceLambda.addToRolePolicy(
         new PolicyStatement({
-          actions: ['inspector2:ListCoverage', 'inspector2:ListFindings'],
+          actions: [
+            'inspector2:ListCoverage',
+            'inspector2:ListFindings',
+            'inspector2:ListFindingAggregations',
+          ],
+          resources: ['*'],
+        }),
+      );
+    }
+
+    // ScanConfig.basic({ startScan: false }) may read Amazon Inspector findings
+    // on an Enhanced scanning registry, so it must wait for them to settle too.
+    if (scanConfigOutput.scanType === 'BASIC' && !scanConfigOutput.startScan) {
+      customResourceLambda.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['inspector2:ListFindingAggregations'],
           resources: ['*'],
         }),
       );
@@ -414,6 +457,8 @@ export class EcrScanVerifier extends Construct {
       defaultLogGroupName:
         this.defaultLogGroup?.logGroupName ?? `/aws/lambda/${customResourceLambda.functionName}`,
       pollingTimeoutSeconds: String(pollingTimeoutSeconds),
+      findingsGracePeriodSeconds:
+        findingsGracePeriodSeconds !== undefined ? String(findingsGracePeriodSeconds) : undefined,
     };
 
     new CustomResource(this, 'Resource', {

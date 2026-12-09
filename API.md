@@ -679,7 +679,37 @@ const enhancedScanConfigOptions: EnhancedScanConfigOptions = { ... }
 
 | **Name** | **Type** | **Description** |
 | --- | --- | --- |
+| <code><a href="#ecr-scan-verifier.EnhancedScanConfigOptions.property.findingsGracePeriod">findingsGracePeriod</a></code> | <code>aws-cdk-lib.Duration</code> | How long to wait, once the scan is seen finished, before treating an image as having no findings. |
 | <code><a href="#ecr-scan-verifier.EnhancedScanConfigOptions.property.sbomOutput">sbomOutput</a></code> | <code><a href="#ecr-scan-verifier.SbomOutput">SbomOutput</a></code> | SBOM (Software Bill of Materials) output configuration. |
+
+---
+
+##### `findingsGracePeriod`<sup>Optional</sup> <a name="findingsGracePeriod" id="ecr-scan-verifier.EnhancedScanConfigOptions.property.findingsGracePeriod"></a>
+
+```typescript
+public readonly findingsGracePeriod: Duration;
+```
+
+- *Type:* aws-cdk-lib.Duration
+- *Default:* Duration.minutes(2)
+
+How long to wait, once the scan is seen finished, before treating an image as having no findings.
+
+Amazon Inspector reports the scan as finished before it has published all
+findings, so the construct waits until the findings list matches Amazon
+Inspector's finding aggregation before evaluating it. For an image without
+active findings, Amazon Inspector returns no aggregation at all, which cannot
+be told apart from an aggregation that is not ready yet. In that case the
+image is treated as having no findings once this period has passed since the
+Scanner Lambda first saw the scan finished and the findings list is still
+empty. Every deployment of an image without active findings therefore waits
+this long, including redeployments of images scanned long ago.
+
+AWS does not document an upper bound for this delay. Increase this value if
+Amazon Inspector publishes findings slowly in your environment. It must be
+shorter than `pollingTimeout`.
+
+Must be between 0 and 840 seconds (14 minutes).
 
 ---
 
@@ -1017,6 +1047,7 @@ const scanConfigBindOutput: ScanConfigBindOutput = { ... }
 | --- | --- | --- |
 | <code><a href="#ecr-scan-verifier.ScanConfigBindOutput.property.scanType">scanType</a></code> | <code>string</code> | The scan type ('BASIC', 'ENHANCED', or 'SIGNATURE_ONLY'). |
 | <code><a href="#ecr-scan-verifier.ScanConfigBindOutput.property.startScan">startScan</a></code> | <code>boolean</code> | Whether to start an image scan via StartImageScan API. |
+| <code><a href="#ecr-scan-verifier.ScanConfigBindOutput.property.findingsGracePeriod">findingsGracePeriod</a></code> | <code>aws-cdk-lib.Duration</code> | How long to wait before treating an image as having no findings (Enhanced scanning only). |
 | <code><a href="#ecr-scan-verifier.ScanConfigBindOutput.property.sbomOutput">sbomOutput</a></code> | <code><a href="#ecr-scan-verifier.SbomOutput">SbomOutput</a></code> | SBOM output configuration (Enhanced scanning only). |
 
 ---
@@ -1042,6 +1073,18 @@ public readonly startScan: boolean;
 - *Type:* boolean
 
 Whether to start an image scan via StartImageScan API.
+
+---
+
+##### `findingsGracePeriod`<sup>Optional</sup> <a name="findingsGracePeriod" id="ecr-scan-verifier.ScanConfigBindOutput.property.findingsGracePeriod"></a>
+
+```typescript
+public readonly findingsGracePeriod: Duration;
+```
+
+- *Type:* aws-cdk-lib.Duration
+
+How long to wait before treating an image as having no findings (Enhanced scanning only).
 
 ---
 

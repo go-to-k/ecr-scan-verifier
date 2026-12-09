@@ -12,9 +12,17 @@ import {
   ScanFrequency,
   ScanType,
 } from '@aws-sdk/client-ecr';
+import {
+  Inspector2Client,
+  ListFindingAggregationsCommand,
+  SeverityCounts,
+} from '@aws-sdk/client-inspector2';
 import { Logger } from './logger';
 
 const ecrClient = new ECRClient();
+const inspectorClient = new Inspector2Client();
+
+export const DEFAULT_FINDINGS_GRACE_PERIOD_SECONDS = 120;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -90,9 +98,12 @@ export const waitForScanResults = async (
   pollingMaxRetries: number,
   logger: Logger,
   checkScanCoverage: boolean = false,
+  findingsGracePeriodSeconds: number = DEFAULT_FINDINGS_GRACE_PERIOD_SECONDS,
 ): Promise<ScanFindings> => {
   const imageIdentifier = buildImageIdentifier(imageTag);
   let scanCoverageChecked = false;
+  let scanFinishedFirstSeenAt: number | undefined;
+  let enhancedRegistry: boolean | undefined;
 
   for (let attempt = 0; attempt < pollingMaxRetries; attempt++) {
     logger.log(`Polling scan results (attempt ${attempt + 1}/${pollingMaxRetries})...`);
@@ -102,8 +113,33 @@ export const waitForScanResults = async (
       const status = result.rawResponse.imageScanStatus?.status;
 
       if (status === 'COMPLETE' || status === 'ACTIVE') {
-        logger.log(`Scan completed with status: ${status}`);
-        return result;
+        enhancedRegistry ??=
+          scanType === 'ENHANCED' || (checkScanCoverage && (await isRegistryEnhanced(logger)));
+        if (!enhancedRegistry) {
+          logger.log(`Scan completed with status: ${status}`);
+          return result;
+        }
+
+        scanFinishedFirstSeenAt ??= Date.now();
+        if (
+          await areEnhancedFindingsSettled(
+            repositoryName,
+            result,
+            scanFinishedFirstSeenAt,
+            findingsGracePeriodSeconds,
+            logger,
+          )
+        ) {
+          logger.log(`Scan completed with status: ${status}`);
+          return result;
+        }
+
+        logger.log(
+          `Scan status: ${status}, but the findings list is not complete yet, ` +
+            `waiting ${pollingIntervalSeconds}s...`,
+        );
+        await sleep(pollingIntervalSeconds * 1000);
+        continue;
       }
 
       if (status === 'FAILED') {
@@ -161,10 +197,147 @@ export const waitForScanResults = async (
     await sleep(pollingIntervalSeconds * 1000);
   }
 
+  if (scanFinishedFirstSeenAt !== undefined) {
+    throw new Error(
+      `ECR image scan timed out after ${pollingMaxRetries * pollingIntervalSeconds} seconds. ` +
+        'The scan finished, but Amazon Inspector did not finish publishing its findings in time, ' +
+        'so they could not be evaluated. Retry the deployment, or increase pollingTimeout.',
+    );
+  }
+
   throw new Error(
     `ECR image scan timed out after ${pollingMaxRetries * pollingIntervalSeconds} seconds. ` +
       `The scan may still be in progress. Check the ECR console for results.`,
   );
+};
+
+/**
+ * Decides whether the Enhanced scanning findings list is complete.
+ *
+ * Amazon Inspector reports COMPLETE / ACTIVE before it has published all
+ * findings: DescribeImageScanFindings keeps growing for a minute or more
+ * afterwards. ListFindingAggregations, on the other hand, stays empty until
+ * the results are ready and then returns the final counts, so the list is
+ * complete once it has caught up with the aggregation.
+ *
+ * The aggregation also stays empty for an image without (active) findings,
+ * which cannot be told apart from "not ready yet". In that case the image is
+ * treated as having no findings only when the list has no active findings
+ * either and the grace period has passed since this invocation first saw the
+ * scan finished. That moment, not the scan completion time, starts the grace
+ * period, so a rescan of an image scanned long ago still gets the full period
+ * to publish its findings. If the list
+ * already has active findings, the aggregation is just not ready yet, so this
+ * keeps waiting instead.
+ */
+const areEnhancedFindingsSettled = async (
+  repositoryName: string,
+  result: ScanFindings,
+  scanFinishedFirstSeenAt: number,
+  findingsGracePeriodSeconds: number,
+  logger: Logger,
+): Promise<boolean> => {
+  const imageDigest = result.rawResponse.imageId?.imageDigest;
+  if (!imageDigest) {
+    throw new Error('Could not determine the image digest from the scan findings response.');
+  }
+
+  // The aggregation does not count suppressed findings, so compare it with the
+  // active ones only.
+  const activeCounts: Record<string, number> = {};
+  for (const finding of result.enhancedFindings) {
+    if (finding.status !== 'ACTIVE') continue;
+    const severity = finding.severity ?? 'UNDEFINED';
+    activeCounts[severity] = (activeCounts[severity] ?? 0) + 1;
+  }
+  const activeTotal = Object.values(activeCounts).reduce((sum, n) => sum + n, 0);
+
+  const aggregation = await getAggregatedSeverityCounts(repositoryName, imageDigest);
+
+  if (aggregation) {
+    const expected = {
+      all: aggregation.all ?? 0,
+      CRITICAL: aggregation.critical ?? 0,
+      HIGH: aggregation.high ?? 0,
+      MEDIUM: aggregation.medium ?? 0,
+    };
+    // `>=` rather than `===`: a continuous rescan can add findings to the list
+    // after the aggregation was computed, and a longer list is never less strict.
+    const settled =
+      activeTotal >= expected.all &&
+      (activeCounts.CRITICAL ?? 0) >= expected.CRITICAL &&
+      (activeCounts.HIGH ?? 0) >= expected.HIGH &&
+      (activeCounts.MEDIUM ?? 0) >= expected.MEDIUM;
+    logger.log(
+      `Active findings in the list: ${activeTotal}, Amazon Inspector aggregation: ${expected.all} ` +
+        `(CRITICAL: ${expected.CRITICAL}, HIGH: ${expected.HIGH}, MEDIUM: ${expected.MEDIUM}).`,
+    );
+    return settled;
+  }
+
+  if (activeTotal > 0) {
+    logger.log(
+      `The findings list has ${activeTotal} active findings, but the Amazon Inspector aggregation ` +
+        'is not ready yet.',
+    );
+    return false;
+  }
+
+  const elapsedSeconds = (Date.now() - scanFinishedFirstSeenAt) / 1000;
+  if (elapsedSeconds >= findingsGracePeriodSeconds) {
+    logger.log(
+      `No active findings and no Amazon Inspector aggregation ${Math.floor(elapsedSeconds)}s after ` +
+        `the scan was first seen finished (grace period: ${findingsGracePeriodSeconds}s). Treating the image as having no findings.`,
+    );
+    return true;
+  }
+
+  logger.log(
+    `No active findings and no Amazon Inspector aggregation yet ${Math.floor(elapsedSeconds)}s after ` +
+      `the scan was first seen finished. Waiting up to the grace period (${findingsGracePeriodSeconds}s) before ` +
+      'treating the image as having no findings.',
+  );
+  return false;
+};
+
+/**
+ * `ScanConfig.basic({ startScan: false })` also works on an Enhanced scanning
+ * registry, where it reads Amazon Inspector's findings through the same API, so
+ * the findings must settle there too. When the registry scan type cannot be
+ * read, assume Enhanced: waiting for the findings only delays a Basic result,
+ * while skipping the wait could let an incomplete Enhanced result pass.
+ */
+const isRegistryEnhanced = async (logger: Logger): Promise<boolean> => {
+  try {
+    const response = await ecrClient.send(new GetRegistryScanningConfigurationCommand({}));
+    return response.scanningConfiguration?.scanType !== ScanType.BASIC;
+  } catch (error: any) {
+    logger.warn(
+      `Could not read the registry scan type: ${error.message || error}. ` +
+        'Waiting for Enhanced scanning findings to settle to be safe.',
+    );
+    return true;
+  }
+};
+
+const getAggregatedSeverityCounts = async (
+  repositoryName: string,
+  imageDigest: string,
+): Promise<SeverityCounts | undefined> => {
+  const response = await inspectorClient.send(
+    new ListFindingAggregationsCommand({
+      aggregationType: 'AWS_ECR_CONTAINER',
+      aggregationRequest: {
+        awsEcrContainerAggregation: {
+          repositories: [{ comparison: 'EQUALS', value: repositoryName }],
+          imageShas: [{ comparison: 'EQUALS', value: imageDigest }],
+        },
+      },
+    }),
+  );
+  return response.responses?.find(
+    (r) => r.awsEcrContainerAggregation?.imageSha === imageDigest,
+  )?.awsEcrContainerAggregation?.severityCounts;
 };
 
 /**

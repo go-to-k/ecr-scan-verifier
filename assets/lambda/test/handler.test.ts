@@ -222,6 +222,32 @@ describe('handler', () => {
       90,
       expect.any(Object),
       true,
+      undefined,
+    );
+  });
+
+  test('should pass findingsGracePeriodSeconds to waitForScanResults', async () => {
+    const event = {
+      ...baseEvent,
+      ResourceProperties: {
+        ...baseEvent.ResourceProperties,
+        scanType: 'ENHANCED',
+        startScan: 'false',
+        findingsGracePeriodSeconds: '300',
+      },
+    };
+
+    await handler(event, mockContext, mockCallback);
+
+    expect(ecrScan.waitForScanResults).toHaveBeenCalledWith(
+      'my-repo',
+      'v1.0',
+      'ENHANCED',
+      5,
+      168,
+      expect.any(Object),
+      true,
+      300,
     );
   });
 

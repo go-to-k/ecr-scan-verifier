@@ -31,4 +31,5 @@ export interface ScannerCustomResourceProps {
   readonly sbom?: SbomOutputConfig;
   readonly signatureVerification?: SignatureVerificationConfig;
   readonly pollingTimeoutSeconds: string;
+  readonly findingsGracePeriodSeconds?: string;
 }

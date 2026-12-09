@@ -136,6 +136,9 @@ export const handler: CdkCustomResourceHandler = async function (event) {
       pollingMaxRetries,
       logger,
       true,
+      props.findingsGracePeriodSeconds !== undefined
+        ? Number(props.findingsGracePeriodSeconds)
+        : undefined,
     );
   }
 

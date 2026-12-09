@@ -5,11 +5,33 @@ import {
   GetRegistryScanningConfigurationCommand,
   BatchGetRepositoryScanningConfigurationCommand,
 } from '@aws-sdk/client-ecr';
+import { Inspector2Client, ListFindingAggregationsCommand } from '@aws-sdk/client-inspector2';
 import { mockClient } from 'aws-sdk-client-mock';
 import { startAndWaitForScan, waitForScanResults } from '../lib/ecr-scan';
 import { Logger } from '../lib/logger';
 
 const ecrMock = mockClient(ECRClient);
+const inspectorMock = mockClient(Inspector2Client);
+
+const imageDigest = 'sha256:0123456789abcdef';
+
+const aggregationResponse = (counts: { all: number; critical?: number; high?: number; medium?: number }) => ({
+  responses: [
+    {
+      awsEcrContainerAggregation: {
+        imageSha: imageDigest,
+        severityCounts: { critical: 0, high: 0, medium: 0, ...counts },
+      },
+    },
+  ],
+});
+
+const activeFinding = (severity: string, id: string) => ({
+  severity,
+  status: 'ACTIVE',
+  findingArn: `arn:aws:inspector2:us-east-1:123456789012:finding/${id}`,
+  packageVulnerabilityDetails: { vulnerabilityId: id },
+});
 
 const createMockLogger = (): Logger => ({
   log: jest.fn(),
@@ -20,6 +42,7 @@ const createMockLogger = (): Logger => ({
 describe('ecr-scan', () => {
   beforeEach(() => {
     ecrMock.reset();
+    inspectorMock.reset();
     jest.spyOn(console, 'log').mockImplementation();
   });
 
@@ -130,18 +153,12 @@ describe('ecr-scan', () => {
     });
 
     test('should return findings when scan status is ACTIVE (enhanced)', async () => {
+      inspectorMock.on(ListFindingAggregationsCommand).resolves(aggregationResponse({ all: 1, high: 1 }));
       ecrMock.on(DescribeImageScanFindingsCommand).resolves({
+        imageId: { imageDigest },
         imageScanStatus: { status: 'ACTIVE' },
         imageScanFindings: {
-          enhancedFindings: [
-            {
-              severity: 'HIGH',
-              findingArn: 'arn:aws:inspector2:us-east-1:123456789012:finding/abc',
-              packageVulnerabilityDetails: {
-                vulnerabilityId: 'CVE-2023-1234',
-              },
-            },
-          ],
+          enhancedFindings: [activeFinding('HIGH', 'CVE-2023-1234')],
           findingSeverityCounts: { HIGH: 1 },
         },
       });
@@ -209,22 +226,16 @@ describe('ecr-scan', () => {
       const scanNotFoundError = new Error('Scan not found');
       scanNotFoundError.name = 'ScanNotFoundException';
 
+      inspectorMock.on(ListFindingAggregationsCommand).resolves(aggregationResponse({ all: 1, high: 1 }));
       ecrMock
         .on(DescribeImageScanFindingsCommand)
         .rejectsOnce(scanNotFoundError)
         .rejectsOnce(scanNotFoundError)
         .resolves({
+          imageId: { imageDigest },
           imageScanStatus: { status: 'ACTIVE' },
           imageScanFindings: {
-            enhancedFindings: [
-              {
-                severity: 'HIGH',
-                findingArn: 'arn:aws:inspector2:us-east-1:123456789012:finding/abc',
-                packageVulnerabilityDetails: {
-                  vulnerabilityId: 'CVE-2023-1234',
-                },
-              },
-            ],
+            enhancedFindings: [activeFinding('HIGH', 'CVE-2023-1234')],
             findingSeverityCounts: { HIGH: 1 },
           },
         });
@@ -338,6 +349,170 @@ describe('ecr-scan', () => {
     });
   });
 
+  describe('waitForScanResults waits for Enhanced scanning findings to settle', () => {
+    const scanResponse = (findings: any[], completedAt: Date = new Date()) => ({
+      imageId: { imageDigest },
+      imageScanStatus: { status: 'ACTIVE' },
+      imageScanCompletedAt: completedAt,
+      imageScanFindings: { enhancedFindings: findings },
+    });
+
+    test('keeps polling until the findings list catches up with the aggregation', async () => {
+      inspectorMock.on(ListFindingAggregationsCommand).resolves(
+        aggregationResponse({ all: 3, critical: 1, high: 2 }),
+      );
+      ecrMock
+        .on(DescribeImageScanFindingsCommand)
+        .resolvesOnce(scanResponse([]))
+        .resolvesOnce(scanResponse([activeFinding('HIGH', 'CVE-1')]))
+        .resolves(scanResponse([
+          activeFinding('HIGH', 'CVE-1'),
+          activeFinding('HIGH', 'CVE-2'),
+          activeFinding('CRITICAL', 'CVE-3'),
+        ]));
+
+      const result = await waitForScanResults('my-repo', imageTag, 'ENHANCED', 0, 10, createMockLogger());
+
+      expect(result.enhancedFindings).toHaveLength(3);
+      expect(ecrMock.commandCalls(DescribeImageScanFindingsCommand)).toHaveLength(3);
+      expect(inspectorMock.commandCalls(ListFindingAggregationsCommand)[0].args[0].input).toEqual({
+        aggregationType: 'AWS_ECR_CONTAINER',
+        aggregationRequest: {
+          awsEcrContainerAggregation: {
+            repositories: [{ comparison: 'EQUALS', value: 'my-repo' }],
+            imageShas: [{ comparison: 'EQUALS', value: imageDigest }],
+          },
+        },
+      });
+    });
+
+    test('waits for each severity, not just the total', async () => {
+      inspectorMock.on(ListFindingAggregationsCommand).resolves(
+        aggregationResponse({ all: 2, critical: 1, medium: 1 }),
+      );
+      ecrMock
+        .on(DescribeImageScanFindingsCommand)
+        // Two findings, but the CRITICAL one has not been published yet
+        .resolvesOnce(scanResponse([activeFinding('MEDIUM', 'CVE-1'), activeFinding('LOW', 'CVE-2')]))
+        .resolves(scanResponse([
+          activeFinding('MEDIUM', 'CVE-1'),
+          activeFinding('LOW', 'CVE-2'),
+          activeFinding('CRITICAL', 'CVE-3'),
+        ]));
+
+      const result = await waitForScanResults('my-repo', imageTag, 'ENHANCED', 0, 10, createMockLogger());
+
+      expect(result.enhancedFindings.map((f) => f.severity)).toContain('CRITICAL');
+      expect(ecrMock.commandCalls(DescribeImageScanFindingsCommand)).toHaveLength(2);
+    });
+
+    test('compares the aggregation with active findings only', async () => {
+      inspectorMock.on(ListFindingAggregationsCommand).resolves(aggregationResponse({ all: 1, high: 1 }));
+      ecrMock
+        .on(DescribeImageScanFindingsCommand)
+        .resolvesOnce(scanResponse([{ ...activeFinding('HIGH', 'CVE-1'), status: 'SUPPRESSED' }]))
+        .resolves(scanResponse([
+          { ...activeFinding('HIGH', 'CVE-1'), status: 'SUPPRESSED' },
+          activeFinding('HIGH', 'CVE-2'),
+        ]));
+
+      const result = await waitForScanResults('my-repo', imageTag, 'ENHANCED', 0, 10, createMockLogger());
+
+      expect(result.enhancedFindings).toHaveLength(2);
+      expect(ecrMock.commandCalls(DescribeImageScanFindingsCommand)).toHaveLength(2);
+    });
+
+    test('ignores aggregation entries for other images', async () => {
+      inspectorMock.on(ListFindingAggregationsCommand).resolves({
+        responses: [{ awsEcrContainerAggregation: { imageSha: 'sha256:other', severityCounts: { all: 0 } } }],
+      });
+      ecrMock.on(DescribeImageScanFindingsCommand).resolves(scanResponse([], new Date()));
+
+      await expect(
+        waitForScanResults('my-repo', imageTag, 'ENHANCED', 0, 3, createMockLogger()),
+      ).rejects.toThrow('did not finish publishing its findings in time');
+    });
+
+    test('does not treat an empty list as no findings before the grace period passes', async () => {
+      inspectorMock.on(ListFindingAggregationsCommand).resolves({ responses: [] });
+      ecrMock.on(DescribeImageScanFindingsCommand).resolves(scanResponse([], new Date()));
+
+      await expect(
+        waitForScanResults('my-repo', imageTag, 'ENHANCED', 0, 3, createMockLogger(), false, 120),
+      ).rejects.toThrow('did not finish publishing its findings in time');
+    });
+
+    test('treats an empty list as no findings once the grace period has passed', async () => {
+      inspectorMock.on(ListFindingAggregationsCommand).resolves({ responses: [] });
+      ecrMock
+        .on(DescribeImageScanFindingsCommand)
+        .resolves(scanResponse([], new Date(Date.now() - 121_000)));
+
+      const result = await waitForScanResults(
+        'my-repo', imageTag, 'ENHANCED', 0, 3, createMockLogger(), false, 120,
+      );
+
+      expect(result.enhancedFindings).toHaveLength(0);
+    });
+
+    test('uses the grace period from the first time the scan was seen finished when imageScanCompletedAt is missing', async () => {
+      inspectorMock.on(ListFindingAggregationsCommand).resolves({ responses: [] });
+      ecrMock.on(DescribeImageScanFindingsCommand).resolves({
+        ...scanResponse([]),
+        imageScanCompletedAt: undefined,
+      });
+
+      await expect(
+        waitForScanResults('my-repo', imageTag, 'ENHANCED', 0, 3, createMockLogger(), false, 120),
+      ).rejects.toThrow('did not finish publishing its findings in time');
+
+      const result = await waitForScanResults(
+        'my-repo', imageTag, 'ENHANCED', 0, 3, createMockLogger(), false, 0,
+      );
+      expect(result.enhancedFindings).toHaveLength(0);
+    });
+
+    test('keeps waiting when the list has active findings but the aggregation is not ready, even after the grace period', async () => {
+      inspectorMock
+        .on(ListFindingAggregationsCommand)
+        .resolvesOnce({ responses: [] })
+        .resolves(aggregationResponse({ all: 2, critical: 1, high: 1 }));
+      ecrMock
+        .on(DescribeImageScanFindingsCommand)
+        .resolvesOnce(scanResponse([activeFinding('HIGH', 'CVE-1')], new Date(0)))
+        .resolves(scanResponse([activeFinding('HIGH', 'CVE-1'), activeFinding('CRITICAL', 'CVE-2')], new Date(0)));
+
+      const result = await waitForScanResults(
+        'my-repo', imageTag, 'ENHANCED', 0, 10, createMockLogger(), false, 0,
+      );
+
+      expect(result.enhancedFindings).toHaveLength(2);
+      expect(ecrMock.commandCalls(DescribeImageScanFindingsCommand)).toHaveLength(2);
+    });
+
+    test('does not call ListFindingAggregations for basic scanning', async () => {
+      ecrMock.on(DescribeImageScanFindingsCommand).resolves({
+        imageScanStatus: { status: 'COMPLETE' },
+        imageScanFindings: { findings: [] },
+      });
+
+      await waitForScanResults('my-repo', imageTag, 'BASIC', 0, 3, createMockLogger());
+
+      expect(inspectorMock.commandCalls(ListFindingAggregationsCommand)).toHaveLength(0);
+    });
+
+    test('propagates ListFindingAggregations errors instead of passing the image', async () => {
+      const accessDenied = new Error('not authorized');
+      accessDenied.name = 'AccessDeniedException';
+      inspectorMock.on(ListFindingAggregationsCommand).rejects(accessDenied);
+      ecrMock.on(DescribeImageScanFindingsCommand).resolves(scanResponse([], new Date(0)));
+
+      await expect(
+        waitForScanResults('my-repo', imageTag, 'ENHANCED', 0, 3, createMockLogger()),
+      ).rejects.toThrow('not authorized');
+    });
+  });
+
   describe('waitForScanResults with checkScanCoverage', () => {
     const scanNotFoundError = new Error('Scan not found');
     scanNotFoundError.name = 'ScanNotFoundException';
@@ -407,12 +582,15 @@ describe('ecr-scan', () => {
         .rejectsOnce(scanNotFoundError)
         .rejectsOnce(scanNotFoundError)
         .resolves({
+          imageId: { imageDigest },
           imageScanStatus: { status: 'ACTIVE' },
+          imageScanCompletedAt: new Date(0),
           imageScanFindings: {
             enhancedFindings: [],
             findingSeverityCounts: {},
           },
         });
+      inspectorMock.on(ListFindingAggregationsCommand).resolves({ responses: [] });
       ecrMock.on(GetRegistryScanningConfigurationCommand).resolves({
         scanningConfiguration: { scanType: 'ENHANCED', rules: [] },
       });

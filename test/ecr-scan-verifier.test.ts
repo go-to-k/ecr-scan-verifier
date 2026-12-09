@@ -125,7 +125,11 @@ describe('EcrScanVerifier', () => {
           PolicyDocument: {
             Statement: Match.arrayWith([
               {
-                Action: ['inspector2:ListCoverage', 'inspector2:ListFindings'],
+                Action: [
+                  'inspector2:ListCoverage',
+                  'inspector2:ListFindings',
+                  'inspector2:ListFindingAggregations',
+                ],
                 Effect: 'Allow',
                 Resource: '*',
               },
@@ -149,7 +153,11 @@ describe('EcrScanVerifier', () => {
           PolicyDocument: {
             Statement: Match.arrayWith([
               {
-                Action: ['inspector2:ListCoverage', 'inspector2:ListFindings'],
+                Action: [
+                  'inspector2:ListCoverage',
+                  'inspector2:ListFindings',
+                  'inspector2:ListFindingAggregations',
+                ],
                 Effect: 'Allow',
                 Resource: '*',
               },
@@ -769,6 +777,53 @@ describe('EcrScanVerifier', () => {
           architecture: Architecture.custom('mips64'),
         });
       }).toThrow(/Unsupported architecture/);
+    });
+  });
+
+  describe('findingsGracePeriod', () => {
+    test('does not set findingsGracePeriodSeconds by default', () => {
+      new EcrScanVerifier(stack, 'Scanner', {
+        repository,
+        scanConfig: ScanConfig.enhanced(),
+      });
+
+      const template = Template.fromStack(stack);
+      template.hasResourceProperties('Custom::EcrScanVerifier', {
+        findingsGracePeriodSeconds: Match.absent(),
+      });
+    });
+
+    test('passes custom findingsGracePeriod to the custom resource', () => {
+      new EcrScanVerifier(stack, 'Scanner', {
+        repository,
+        scanConfig: ScanConfig.enhanced({ findingsGracePeriod: Duration.minutes(5) }),
+      });
+
+      const template = Template.fromStack(stack);
+      template.hasResourceProperties('Custom::EcrScanVerifier', {
+        findingsGracePeriodSeconds: '300',
+      });
+    });
+
+    test('accepts zero', () => {
+      new EcrScanVerifier(stack, 'Scanner', {
+        repository,
+        scanConfig: ScanConfig.enhanced({ findingsGracePeriod: Duration.seconds(0) }),
+      });
+
+      const template = Template.fromStack(stack);
+      template.hasResourceProperties('Custom::EcrScanVerifier', {
+        findingsGracePeriodSeconds: '0',
+      });
+    });
+
+    test('throws when findingsGracePeriod is above the upper bound', () => {
+      expect(() => {
+        new EcrScanVerifier(stack, 'Scanner', {
+          repository,
+          scanConfig: ScanConfig.enhanced({ findingsGracePeriod: Duration.seconds(841) }),
+        });
+      }).toThrow(/findingsGracePeriod must be between 0 and 840 seconds/);
     });
   });
 

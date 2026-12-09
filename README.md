@@ -312,6 +312,24 @@ new EcrScanVerifier(this, 'Scanner', {
 
 The value must be between 1 and 840 seconds (the Scanner Lambda has a 900 second timeout and reserves 60 seconds for SBOM export, signature verification, and notifications).
 
+### Waiting for Enhanced Scanning Findings
+
+Amazon Inspector reports a scan as finished (`COMPLETE` / `ACTIVE`) before it has published all findings: the findings list keeps growing for a minute or more afterwards. Evaluating it at that point would let vulnerable images pass, so with `ScanConfig.enhanced()` the construct waits until the list is complete:
+
+- When Amazon Inspector's finding aggregation (`inspector2:ListFindingAggregations`) is available for the image, the construct waits until the active findings in the list catch up with the aggregated counts (in total, and for CRITICAL / HIGH / MEDIUM).
+- For an image without active findings, Amazon Inspector returns no aggregation, which cannot be told apart from an aggregation that is not ready yet. The image is treated as having no findings only when the findings list has no active findings either and `findingsGracePeriod` (2 minutes by default) has passed since the scan finished. If the list already has active findings, the construct keeps waiting for the aggregation instead.
+
+The grace period is counted from the scan completion time, so it only delays deployments right after a new image without findings is pushed. AWS does not document how long Amazon Inspector can take to publish findings, so this zero-findings decision is time-based; increase `findingsGracePeriod` if Amazon Inspector is slow in your environment. If the findings do not settle within `pollingTimeout`, the deployment fails.
+
+```ts
+new EcrScanVerifier(this, 'Scanner', {
+  repository,
+  scanConfig: ScanConfig.enhanced({
+    findingsGracePeriod: Duration.minutes(5), // default: Duration.minutes(2)
+  }),
+});
+```
+
 ### Memory Size
 
 You can configure the amount of memory for the Scanner Lambda via `memorySize`. Increase this value when Enhanced scanning (Amazon Inspector) reports a large number of findings; loading them all can exceed the Lambda memory and crash the function with `Runtime.OutOfMemory`.

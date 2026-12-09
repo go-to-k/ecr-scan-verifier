@@ -188,6 +188,7 @@ export interface EcrScanVerifierProps {
 
 const POLLING_TIMEOUT_MAX_SECONDS = 840;
 const POLLING_TIMEOUT_DEFAULT_SECONDS = 840;
+const FINDINGS_GRACE_PERIOD_MAX_SECONDS = 840;
 const MEMORY_SIZE_MIN_MB = 128;
 const MEMORY_SIZE_MAX_MB = 10240;
 const MEMORY_SIZE_DEFAULT_MB = 512;
@@ -256,6 +257,18 @@ export class EcrScanVerifier extends Construct {
 
     const scanConfigOutput = props.scanConfig.bind();
 
+    const findingsGracePeriodSeconds = scanConfigOutput.findingsGracePeriod?.toSeconds();
+    if (
+      findingsGracePeriodSeconds !== undefined &&
+      !Token.isUnresolved(findingsGracePeriodSeconds) &&
+      (findingsGracePeriodSeconds < 0 ||
+        findingsGracePeriodSeconds > FINDINGS_GRACE_PERIOD_MAX_SECONDS)
+    ) {
+      throw new Error(
+        `findingsGracePeriod must be between 0 and ${FINDINGS_GRACE_PERIOD_MAX_SECONDS} seconds, got ${findingsGracePeriodSeconds}.`,
+      );
+    }
+
     // Validate: signatureOnly requires signatureVerification
     if (scanConfigOutput.scanType === 'SIGNATURE_ONLY' && !props.signatureVerification) {
       throw new Error('ScanConfig.signatureOnly() requires signatureVerification to be specified.');
@@ -286,7 +299,11 @@ export class EcrScanVerifier extends Construct {
     if (scanConfigOutput.scanType === 'ENHANCED') {
       customResourceLambda.addToRolePolicy(
         new PolicyStatement({
-          actions: ['inspector2:ListCoverage', 'inspector2:ListFindings'],
+          actions: [
+            'inspector2:ListCoverage',
+            'inspector2:ListFindings',
+            'inspector2:ListFindingAggregations',
+          ],
           resources: ['*'],
         }),
       );
@@ -414,6 +431,8 @@ export class EcrScanVerifier extends Construct {
       defaultLogGroupName:
         this.defaultLogGroup?.logGroupName ?? `/aws/lambda/${customResourceLambda.functionName}`,
       pollingTimeoutSeconds: String(pollingTimeoutSeconds),
+      findingsGracePeriodSeconds:
+        findingsGracePeriodSeconds !== undefined ? String(findingsGracePeriodSeconds) : undefined,
     };
 
     new CustomResource(this, 'Resource', {

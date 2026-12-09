@@ -836,7 +836,9 @@ describe('EcrScanVerifier', () => {
           scanConfig: ScanConfig.enhanced(),
           pollingTimeout: Duration.minutes(2),
         });
-      }).toThrow(/findingsGracePeriod \(120 seconds\) must be shorter than pollingTimeout \(120 seconds\)/);
+      }).toThrow(
+        /findingsGracePeriod \(120 seconds\) must be shorter than pollingTimeout \(120 seconds\)/,
+      );
     });
 
     test('does not check the grace period for basic scanning', () => {

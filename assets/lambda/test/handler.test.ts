@@ -1,4 +1,4 @@
-import { CdkCustomResourceEvent, Context } from 'aws-lambda';
+import { CdkCustomResourceEvent } from 'aws-lambda';
 import { handler } from '../lib/handler';
 import * as ecrScan from '../lib/ecr-scan';
 import * as findingsEvaluator from '../lib/findings-evaluator';
@@ -20,8 +20,6 @@ jest.mock('../lib/sbom-export');
 jest.mock('../lib/signature-verification');
 
 describe('handler', () => {
-  const mockContext = {} as Context;
-  const mockCallback = jest.fn();
 
   const mockScanFindings: ecrScan.ScanFindings = {
     scanType: 'BASIC',
@@ -78,6 +76,10 @@ describe('handler', () => {
     jest.restoreAllMocks();
   });
 
+  test('should not declare the callback parameter (rejected by the Node.js 24+ Lambda runtime)', () => {
+    expect(handler.length).toBeLessThan(3);
+  });
+
   test('should throw error when addr is missing', async () => {
     const event = {
       ...baseEvent,
@@ -87,7 +89,7 @@ describe('handler', () => {
       },
     };
 
-    await expect(handler(event, mockContext, mockCallback)).rejects.toThrow(
+    await expect(handler(event)).rejects.toThrow(
       'addr and repositoryName are required.',
     );
   });
@@ -101,7 +103,7 @@ describe('handler', () => {
       },
     };
 
-    await expect(handler(event, mockContext, mockCallback)).rejects.toThrow(
+    await expect(handler(event)).rejects.toThrow(
       'addr and repositoryName are required.',
     );
   });
@@ -133,7 +135,7 @@ describe('handler', () => {
         ...baseEvent,
         ResourceProperties: { ...baseEvent.ResourceProperties, startScan: 'false' },
       };
-      return handler(event, mockContext, mockCallback).then(
+      return handler(event).then(
         () => { throw new Error('expected a rejection'); },
         (e) => e,
       );
@@ -194,7 +196,7 @@ describe('handler', () => {
       PhysicalResourceId: 'test-addr',
     };
 
-    const result = await handler(event, mockContext, mockCallback);
+    const result = await handler(event);
 
     expect(result?.PhysicalResourceId).toBe('test-addr');
     expect(ecrScan.startAndWaitForScan).not.toHaveBeenCalled();
@@ -209,7 +211,7 @@ describe('handler', () => {
       PhysicalResourceId: 'Stack-Scanner-CFNGENERATED',
     };
 
-    const result = await handler(event, mockContext, mockCallback);
+    const result = await handler(event);
 
     expect(result?.PhysicalResourceId).toBe('Stack-Scanner-CFNGENERATED');
     expect(ecrScan.startAndWaitForScan).not.toHaveBeenCalled();
@@ -223,13 +225,13 @@ describe('handler', () => {
       OldResourceProperties: { ...baseEvent.ResourceProperties },
     };
 
-    const result = await handler(event, mockContext, mockCallback);
+    const result = await handler(event);
 
     expect(result?.PhysicalResourceId).toBe('Stack-Scanner-CFNGENERATED');
   });
 
   test('should call startAndWaitForScan when startScan is true', async () => {
-    await handler(baseEvent, mockContext, mockCallback);
+    await handler(baseEvent);
 
     expect(ecrScan.startAndWaitForScan).toHaveBeenCalledWith(
       'my-repo',
@@ -250,7 +252,7 @@ describe('handler', () => {
       },
     };
 
-    await handler(event, mockContext, mockCallback);
+    await handler(event);
 
     expect(ecrScan.startAndWaitForScan).toHaveBeenCalledWith(
       'my-repo',
@@ -271,7 +273,7 @@ describe('handler', () => {
       },
     };
 
-    await handler(event, mockContext, mockCallback);
+    await handler(event);
 
     expect(ecrScan.startAndWaitForScan).toHaveBeenCalledWith(
       'my-repo',
@@ -293,7 +295,7 @@ describe('handler', () => {
       },
     };
 
-    await handler(event, mockContext, mockCallback);
+    await handler(event);
 
     expect(ecrScan.waitForScanResults).toHaveBeenCalledWith(
       'my-repo',
@@ -318,7 +320,7 @@ describe('handler', () => {
       },
     };
 
-    await handler(event, mockContext, mockCallback);
+    await handler(event);
 
     expect(ecrScan.waitForScanResults).toHaveBeenCalledWith(
       'my-repo',
@@ -341,14 +343,14 @@ describe('handler', () => {
       },
     };
 
-    await handler(event, mockContext, mockCallback);
+    await handler(event);
 
     expect(ecrScan.waitForScanResults).toHaveBeenCalled();
     expect(ecrScan.startAndWaitForScan).not.toHaveBeenCalled();
   });
 
   test('should return successfully when no vulnerabilities found', async () => {
-    const result = await handler(baseEvent, mockContext, mockCallback);
+    const result = await handler(baseEvent);
 
     expect(result?.PhysicalResourceId).toBe('test-addr');
     expect(snsNotification.sendVulnsNotification).not.toHaveBeenCalled();
@@ -369,7 +371,7 @@ describe('handler', () => {
       },
     };
 
-    const result = await handler(event, mockContext, mockCallback);
+    const result = await handler(event);
 
     expect(result?.PhysicalResourceId).toBe('test-addr');
   });
@@ -382,7 +384,7 @@ describe('handler', () => {
     });
     (cloudformationUtils.isRollbackInProgress as jest.Mock).mockResolvedValue(true);
 
-    const result = await handler(baseEvent, mockContext, mockCallback);
+    const result = await handler(baseEvent);
 
     expect(result?.PhysicalResourceId).toBe('test-addr');
     expect(console.log).toHaveBeenCalledWith(
@@ -398,7 +400,7 @@ describe('handler', () => {
     });
     (cloudformationUtils.isRollbackInProgress as jest.Mock).mockResolvedValue(false);
 
-    await expect(handler(baseEvent, mockContext, mockCallback)).rejects.toThrow(
+    await expect(handler(baseEvent)).rejects.toThrow(
       'ECR Image Scan found vulnerabilities.',
     );
   });
@@ -419,7 +421,7 @@ describe('handler', () => {
       },
     };
 
-    await expect(handler(event, mockContext, mockCallback)).rejects.toThrow(
+    await expect(handler(event)).rejects.toThrow(
       'ECR Image Scan found vulnerabilities.',
     );
 
@@ -440,7 +442,7 @@ describe('handler', () => {
     });
     (cloudformationUtils.isRollbackInProgress as jest.Mock).mockResolvedValue(false);
 
-    await expect(handler(baseEvent, mockContext, mockCallback)).rejects.toThrow();
+    await expect(handler(baseEvent)).rejects.toThrow();
 
     expect(snsNotification.sendVulnsNotification).not.toHaveBeenCalled();
   });
@@ -457,7 +459,7 @@ describe('handler', () => {
       },
     };
 
-    await handler(event, mockContext, mockCallback);
+    await handler(event);
 
     expect(cloudwatchLogs.outputScanLogsToCWLogs).toHaveBeenCalled();
   });
@@ -474,7 +476,7 @@ describe('handler', () => {
       },
     };
 
-    await handler(event, mockContext, mockCallback);
+    await handler(event);
 
     expect(s3Output.outputScanLogsToS3).toHaveBeenCalled();
   });
@@ -508,7 +510,7 @@ describe('handler', () => {
       },
     };
 
-    await handler(event, mockContext, mockCallback);
+    await handler(event);
 
     expect(sbomExport.exportSbom).toHaveBeenCalledWith(
       'my-repo',
@@ -553,7 +555,7 @@ describe('handler', () => {
       },
     };
 
-    await handler(event, mockContext, mockCallback);
+    await handler(event);
 
     expect(sbomExport.exportSbom).toHaveBeenCalledWith(
       'my-repo',
@@ -579,7 +581,7 @@ describe('handler', () => {
       },
     };
 
-    await handler(event, mockContext, mockCallback);
+    await handler(event);
 
     expect(sbomExport.exportSbom).not.toHaveBeenCalled();
   });
@@ -604,13 +606,13 @@ describe('handler', () => {
       },
     };
 
-    await expect(handler(event, mockContext, mockCallback)).rejects.toThrow(
+    await expect(handler(event)).rejects.toThrow(
       'SBOM export failed',
     );
   });
 
   test('should not call exportSbom when sbom is not set', async () => {
-    await handler(baseEvent, mockContext, mockCallback);
+    await handler(baseEvent);
 
     expect(sbomExport.exportSbom).not.toHaveBeenCalled();
   });
@@ -646,7 +648,7 @@ describe('handler', () => {
       },
     };
 
-    await handler(event, mockContext, mockCallback);
+    await handler(event);
 
     const findingsLog = (console.log as jest.Mock).mock.calls.find(
       (call: unknown[]) => typeof call[0] === 'string' && call[0].includes('findings:'),
@@ -674,7 +676,7 @@ describe('handler', () => {
         },
       };
 
-      await handler(event, mockContext, mockCallback);
+      await handler(event);
 
       expect(signatureVerification.verifySignature).toHaveBeenCalledWith(
         'my-repo',
@@ -687,7 +689,7 @@ describe('handler', () => {
     });
 
     test('should not call verifySignature when signatureVerification is not set', async () => {
-      await handler(baseEvent, mockContext, mockCallback);
+      await handler(baseEvent);
 
       expect(signatureVerification.verifySignature).not.toHaveBeenCalled();
     });
@@ -710,7 +712,7 @@ describe('handler', () => {
         },
       };
 
-      await expect(handler(event, mockContext, mockCallback)).rejects.toThrow(
+      await expect(handler(event)).rejects.toThrow(
         'Signature verification failed',
       );
       // Scan should NOT run when verification fails
@@ -735,7 +737,7 @@ describe('handler', () => {
         },
       };
 
-      const result = await handler(event, mockContext, mockCallback);
+      const result = await handler(event);
 
       expect(result?.PhysicalResourceId).toBe('test-addr');
       expect(console.log).toHaveBeenCalledWith(
@@ -762,7 +764,7 @@ describe('handler', () => {
         },
       };
 
-      await expect(handler(event, mockContext, mockCallback)).rejects.toThrow(
+      await expect(handler(event)).rejects.toThrow(
         'Signature verification failed',
       );
 
@@ -799,7 +801,7 @@ describe('handler', () => {
         },
       };
 
-      await handler(event, mockContext, mockCallback);
+      await handler(event);
 
       expect(callOrder).toEqual(['verifySignature', 'startAndWaitForScan']);
     });
@@ -825,7 +827,7 @@ describe('handler', () => {
         },
       };
 
-      const result = await handler(event, mockContext, mockCallback);
+      const result = await handler(event);
 
       // Should log warning
       expect(console.warn).toHaveBeenCalledWith(
@@ -864,7 +866,7 @@ describe('handler', () => {
         },
       };
 
-      await handler(event, mockContext, mockCallback);
+      await handler(event);
 
       expect(snsNotification.sendVulnsNotification).toHaveBeenCalledWith(
         'arn:aws:sns:us-east-1:123456789012:test-topic',
@@ -898,7 +900,7 @@ describe('handler', () => {
     };
     (ecrScan.startAndWaitForScan as jest.Mock).mockResolvedValue(mockBasicScanFindings);
 
-    await handler(baseEvent, mockContext, mockCallback);
+    await handler(baseEvent);
 
     const findingsLog = (console.log as jest.Mock).mock.calls.find(
       (call: unknown[]) => typeof call[0] === 'string' && call[0].includes('findings:'),

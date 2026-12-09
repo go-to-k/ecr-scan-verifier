@@ -1,4 +1,4 @@
-import { CdkCustomResourceHandler, CdkCustomResourceResponse } from 'aws-lambda';
+import { CdkCustomResourceEvent, CdkCustomResourceResponse } from 'aws-lambda';
 import { ScannerCustomResourceProps } from '../../../src/custom-resource-props';
 import {
   ScanLogsOutputOptions,
@@ -24,9 +24,13 @@ import { Logger } from './logger';
 // first appears twice. Budget the JSON-escaped message bytes accordingly.
 export const MAX_ERROR_MESSAGE_BYTES = 1500;
 
-export const handler: CdkCustomResourceHandler = async function (event, context, callback) {
+// Declare only the event parameter: the Lambda Node.js 24+ runtime rejects
+// handlers whose signature includes the callback (three parameters).
+export const handler = async function (
+  event: CdkCustomResourceEvent,
+): Promise<CdkCustomResourceResponse> {
   try {
-    return await handleEvent(event, context, callback);
+    return await handleEvent(event);
   } catch (error: any) {
     throw toResponseSafeError(error);
   }
@@ -70,7 +74,9 @@ export const toResponseSafeError = (error: unknown): Error => {
   return safeError;
 };
 
-const handleEvent: CdkCustomResourceHandler = async function (event) {
+const handleEvent = async function (
+  event: CdkCustomResourceEvent,
+): Promise<CdkCustomResourceResponse> {
   const requestType = event.RequestType;
   const props = event.ResourceProperties as unknown as ScannerCustomResourceProps;
 

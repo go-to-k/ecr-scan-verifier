@@ -227,7 +227,7 @@ exports[`EcrScanVerifier Snapshot - all options 1`] = `
         ],
         "Code": {
           "ImageUri": {
-            "Fn::Sub": "\${AWS::AccountId}.dkr.ecr.\${AWS::Region}.\${AWS::URLSuffix}/cdk-hnb659fds-container-assets-\${AWS::AccountId}-\${AWS::Region}:323263cdeed4a2606e6d21f962cd508aba4eb6d6bc8aecbf4d861837b53d44fa",
+            "Fn::Sub": "\${AWS::AccountId}.dkr.ecr.\${AWS::Region}.\${AWS::URLSuffix}/cdk-hnb659fds-container-assets-\${AWS::AccountId}-\${AWS::Region}:1e56f1f92eba66e5cec0e5659efdc4a6e604b37bcad3195d9f14f1a3953b2c17",
           },
         },
         "LoggingConfig": {
@@ -922,7 +922,7 @@ exports[`EcrScanVerifier Snapshot - minimal options 1`] = `
         ],
         "Code": {
           "ImageUri": {
-            "Fn::Sub": "\${AWS::AccountId}.dkr.ecr.\${AWS::Region}.\${AWS::URLSuffix}/cdk-hnb659fds-container-assets-\${AWS::AccountId}-\${AWS::Region}:323263cdeed4a2606e6d21f962cd508aba4eb6d6bc8aecbf4d861837b53d44fa",
+            "Fn::Sub": "\${AWS::AccountId}.dkr.ecr.\${AWS::Region}.\${AWS::URLSuffix}/cdk-hnb659fds-container-assets-\${AWS::AccountId}-\${AWS::Region}:1e56f1f92eba66e5cec0e5659efdc4a6e604b37bcad3195d9f14f1a3953b2c17",
           },
         },
         "MemorySize": 512,
@@ -1369,7 +1369,7 @@ exports[`EcrScanVerifier Snapshot - signature only 1`] = `
         ],
         "Code": {
           "ImageUri": {
-            "Fn::Sub": "\${AWS::AccountId}.dkr.ecr.\${AWS::Region}.\${AWS::URLSuffix}/cdk-hnb659fds-container-assets-\${AWS::AccountId}-\${AWS::Region}:323263cdeed4a2606e6d21f962cd508aba4eb6d6bc8aecbf4d861837b53d44fa",
+            "Fn::Sub": "\${AWS::AccountId}.dkr.ecr.\${AWS::Region}.\${AWS::URLSuffix}/cdk-hnb659fds-container-assets-\${AWS::AccountId}-\${AWS::Region}:1e56f1f92eba66e5cec0e5659efdc4a6e604b37bcad3195d9f14f1a3953b2c17",
           },
         },
         "MemorySize": 512,

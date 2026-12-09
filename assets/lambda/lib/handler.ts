@@ -32,7 +32,18 @@ export const handler: CdkCustomResourceHandler = async function (event, context,
   }
 };
 
-const jsonBytes = (text: string): number => Buffer.byteLength(JSON.stringify(text));
+// The Lambda runtime replaces DEL (0x7F) with `%7F` before sending the error.
+const jsonBytes = (text: string): number =>
+  Buffer.byteLength(JSON.stringify(text.replace(/\x7F/g, '%7F')));
+
+const describeThrown = (error: unknown): string => {
+  if (error instanceof Error) return error.message;
+  try {
+    return String(error);
+  } catch {
+    return 'Unknown error';
+  }
+};
 
 /**
  * Returns an error whose message fits the response budget and whose stack has
@@ -41,7 +52,7 @@ const jsonBytes = (text: string): number => Buffer.byteLength(JSON.stringify(tex
  */
 export const toResponseSafeError = (error: unknown): Error => {
   console.error(error);
-  const message = error instanceof Error ? error.message : String(error);
+  const message = describeThrown(error);
 
   let safeMessage = message;
   if (jsonBytes(message) > MAX_ERROR_MESSAGE_BYTES) {

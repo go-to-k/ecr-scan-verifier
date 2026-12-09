@@ -149,6 +149,7 @@ describe('handler', () => {
       ['multi-byte characters', 'イメージの署名を検証できませんでした。'.repeat(200)],
       ['characters escaped in JSON', '"\t\\'.repeat(2000)],
       ['a message just under the budget', 'a\n'.repeat(1490 / 3)],
+      ['DEL characters', '\x7F'.repeat(3000)],
     ])('%s', async (_name, message) => {
       const original = new Error(message);
       const error = await rejectionOf(original);
@@ -170,6 +171,12 @@ describe('handler', () => {
       const error = await rejectionOf(new Error('x'.repeat(8000)));
 
       expect(error.message).toContain('(truncated; see the Lambda logs for the full message)');
+    });
+
+    test('handles a thrown value without toString', async () => {
+      const error = await rejectionOf(Object.create(null));
+
+      expect(error.message).toBe('Unknown error');
     });
 
     test('handles non-Error throws', async () => {

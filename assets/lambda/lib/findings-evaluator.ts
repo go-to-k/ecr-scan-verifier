@@ -50,6 +50,9 @@ const evaluateEnhancedFindings = (
   ignoreSet: Set<string>,
 ): EvaluationResult => {
   const filteredFindings = scanFindings.enhancedFindings.filter((f) => {
+    // Honor Amazon Inspector suppression rules and closed findings, consistent
+    // with the findings-settle check, which compares ACTIVE findings only.
+    if (f.status === 'SUPPRESSED' || f.status === 'CLOSED') return false;
     if (ignoreSet.has(f.findingArn || '')) return false;
     const vulnId = f.packageVulnerabilityDetails?.vulnerabilityId;
     if (vulnId && ignoreSet.has(vulnId)) return false;

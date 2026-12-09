@@ -155,6 +155,8 @@ new EcrScanVerifier(this, 'Scanner', {
 });
 ```
 
+With Enhanced scanning, findings that Amazon Inspector reports as `SUPPRESSED` (matched by an Inspector suppression rule) or `CLOSED` are not evaluated, so Inspector suppression rules apply to the verifier too.
+
 ### Scan Logs Output
 
 You can choose where to output the scan logs using `ScanLogsOutput`: S3 or CloudWatch Logs. If not specified, scan logs are written to the Scanner Lambda function's default log group.

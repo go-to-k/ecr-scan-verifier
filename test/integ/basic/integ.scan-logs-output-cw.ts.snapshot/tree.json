@@ -682,7 +682,7 @@
                     ],
                     "code": {
                       "imageUri": {
-                        "Fn::Sub": "${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/cdk-hnb659fds-container-assets-${AWS::AccountId}-${AWS::Region}:0597ff18ba6640b7fd79256af8a6c640cefc7f8461f417ff9e439ad40012236b"
+                        "Fn::Sub": "${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/cdk-hnb659fds-container-assets-${AWS::AccountId}-${AWS::Region}:37128191d8c9dde0f0a9cf53868f87b496c7831abb084e4bdf7c5437102deb8e"
                       }
                     },
                     "memorySize": 512,

@@ -304,8 +304,9 @@ const areEnhancedFindingsSettled = async (
  * `ScanConfig.basic({ startScan: false })` also works on an Enhanced scanning
  * registry, where it reads Amazon Inspector's findings through the same API, so
  * the findings must settle there too. When the registry scan type cannot be
- * read, assume Enhanced: waiting for the findings only delays a Basic result,
- * while skipping the wait could let an incomplete Enhanced result pass.
+ * read, assume Enhanced: skipping the wait could let an incomplete Enhanced
+ * result pass, while on a Basic registry the wait fails closed (it delays the
+ * result, or ListFindingAggregations fails when Amazon Inspector is disabled).
  */
 const isRegistryEnhanced = async (logger: Logger): Promise<boolean> => {
   try {

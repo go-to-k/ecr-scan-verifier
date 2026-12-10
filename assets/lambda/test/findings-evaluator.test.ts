@@ -36,13 +36,14 @@ describe('findings-evaluator', () => {
   });
 
   const createEnhancedScanFindings = (
-    findings: { vulnId: string; severity: string; findingArn?: string }[],
+    findings: { vulnId: string; severity: string; findingArn?: string; status?: string }[],
   ): ScanFindings => ({
     scanType: 'ENHANCED',
     status: 'ACTIVE',
     basicFindings: [],
     enhancedFindings: findings.map((f) => ({
       severity: f.severity,
+      status: f.status,
       findingArn: f.findingArn || `arn:aws:inspector2:us-east-1:123456789012:finding/${f.vulnId}`,
       packageVulnerabilityDetails: {
         vulnerabilityId: f.vulnId,
@@ -142,6 +143,35 @@ describe('findings-evaluator', () => {
     });
 
     describe('enhanced scan', () => {
+      test('should ignore SUPPRESSED and CLOSED findings', () => {
+        const scanFindings = createEnhancedScanFindings([
+          { vulnId: 'CVE-2023-0001', severity: 'CRITICAL', status: 'SUPPRESSED' },
+          { vulnId: 'CVE-2023-0002', severity: 'CRITICAL', status: 'CLOSED' },
+          { vulnId: 'CVE-2023-0003', severity: 'LOW', status: 'ACTIVE' },
+        ]);
+
+        const result = evaluateFindings(scanFindings, ['CRITICAL'], []);
+
+        expect(result.hasVulnerabilities).toBe(false);
+        expect(result.filteredSeverityCounts).toEqual({ LOW: 1 });
+        expect(result.inactiveFindingsCount).toBe(2);
+        expect(formatScanSummary(scanFindings, result, 'my-repo', 'v1')).toContain(
+          'Not evaluated (SUPPRESSED or CLOSED in Amazon Inspector): 2',
+        );
+      });
+
+      test('should evaluate ACTIVE findings and findings without a status', () => {
+        const scanFindings = createEnhancedScanFindings([
+          { vulnId: 'CVE-2023-0001', severity: 'CRITICAL', status: 'ACTIVE' },
+          { vulnId: 'CVE-2023-0002', severity: 'HIGH' },
+        ]);
+
+        const result = evaluateFindings(scanFindings, ['HIGH'], []);
+
+        expect(result.hasVulnerabilities).toBe(true);
+        expect(result.filteredSeverityCounts).toEqual({ CRITICAL: 1, HIGH: 1 });
+      });
+
       test('should detect vulnerabilities matching severity threshold', () => {
         const scanFindings = createEnhancedScanFindings([
           { vulnId: 'CVE-2023-0001', severity: 'CRITICAL' },

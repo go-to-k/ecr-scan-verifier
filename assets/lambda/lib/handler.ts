@@ -1,4 +1,4 @@
-import { CdkCustomResourceHandler, CdkCustomResourceResponse } from 'aws-lambda';
+import { CdkCustomResourceEvent, CdkCustomResourceResponse } from 'aws-lambda';
 import { ScannerCustomResourceProps } from '../../../src/custom-resource-props';
 import {
   ScanLogsOutputOptions,
@@ -17,7 +17,66 @@ import { verifySignature, SignatureVerificationResult } from './signature-verifi
 import { ScanLogsDetails, SignatureVerificationLogsDetails } from './types';
 import { Logger } from './logger';
 
-export const handler: CdkCustomResourceHandler = async function (event) {
+// CloudFormation rejects custom resource responses over 4096 bytes with
+// "Response object is too long", hiding the actual reason. The Provider
+// framework builds the response `Reason` from the error message, a logs link,
+// and the stack trace minus its first line, so every message line after the
+// first appears twice. Budget the JSON-escaped message bytes accordingly.
+export const MAX_ERROR_MESSAGE_BYTES = 1500;
+
+// Declare only the event parameter: the Lambda Node.js 24+ runtime rejects
+// handlers whose signature includes the callback (three parameters).
+export const handler = async function (
+  event: CdkCustomResourceEvent,
+): Promise<CdkCustomResourceResponse> {
+  try {
+    return await handleEvent(event);
+  } catch (error: any) {
+    throw toResponseSafeError(error);
+  }
+};
+
+// The Lambda runtime replaces DEL (0x7F) with `%7F` before sending the error.
+const jsonBytes = (text: string): number =>
+  Buffer.byteLength(JSON.stringify(text.replace(/\x7F/g, '%7F')));
+
+const describeThrown = (error: unknown): string => {
+  if (error instanceof Error) return error.message;
+  try {
+    return String(error);
+  } catch {
+    return 'Unknown error';
+  }
+};
+
+/**
+ * Returns an error whose message fits the response budget and whose stack has
+ * no frames, so the stack trace cannot push the response over the limit. The
+ * original error, with its full message and stack, is logged first.
+ */
+export const toResponseSafeError = (error: unknown): Error => {
+  console.error(error);
+  const message = describeThrown(error);
+
+  let safeMessage = message;
+  if (jsonBytes(message) > MAX_ERROR_MESSAGE_BYTES) {
+    const suffix = '\n... (truncated; see the Lambda logs for the full message)';
+    // Slice by code points so a multi-byte character is never split.
+    let codePoints = Array.from(message);
+    do {
+      codePoints = codePoints.slice(0, Math.floor(codePoints.length * 0.9));
+      safeMessage = codePoints.join('') + suffix;
+    } while (jsonBytes(safeMessage) > MAX_ERROR_MESSAGE_BYTES);
+  }
+
+  const safeError = new Error(safeMessage);
+  safeError.stack = `Error: ${safeMessage}`;
+  return safeError;
+};
+
+const handleEvent = async function (
+  event: CdkCustomResourceEvent,
+): Promise<CdkCustomResourceResponse> {
   const requestType = event.RequestType;
   const props = event.ResourceProperties as unknown as ScannerCustomResourceProps;
 

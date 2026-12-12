@@ -10,6 +10,13 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 // them. Keep in sync with AGENTS.md.
 const CLAUDE_ONLY_HOOKS: Record<string, string> = {};
 
+const TOOL_KINDS: Record<string, string> = {
+  Bash: 'shell',
+  Edit: 'edit',
+  Write: 'edit',
+  apply_patch: 'edit',
+};
+
 type Hook = { type: string; command: string; if?: string };
 type HookConfig = { hooks: Record<string, { matcher?: string; hooks: Hook[] }[]> };
 
@@ -22,11 +29,14 @@ const hookKeys = (config: HookConfig): string[] =>
         if (!script) {
           throw new Error(`${event}: hook does not run a .claude/hooks script: ${hook.command}`);
         }
-        // Codex matchers are regexes; compare them by the tool names they accept.
-        const tools = ['Bash', 'apply_patch', 'Edit', 'Write'].filter((t) =>
-          new RegExp(entry.matcher ?? '').test(t),
+        // Matchers are regexes; compare them by the kinds of tool they accept.
+        // Codex edits files with apply_patch, Claude Code with Edit / Write.
+        const kinds = new Set(
+          Object.entries(TOOL_KINDS)
+            .filter(([tool]) => new RegExp(entry.matcher ?? '').test(tool))
+            .map(([, kind]) => kind),
         );
-        return `${event} ${tools.join('|')} ${script}`;
+        return `${event} ${[...kinds].sort().join('|')} ${script}`;
       }),
     ),
   );

@@ -19,17 +19,24 @@ set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # shellcheck source=lib/gh-pr-gate.sh
-. "$REPO/.claude/hooks/lib/gh-pr-gate.sh"
+. "$REPO/.claude/hooks/lib/gh-pr-gate.sh" || {
+  echo "Blocked by integ-snapshot-gate: cannot load .claude/hooks/lib/gh-pr-gate.sh" >&2
+  exit 2
+}
 
 # Only gate commands that open or merge a PR (gh pr create/new/merge, or the
 # equivalent gh api calls) — any other Bash invocation passes through. See
 # lib/gh-pr-gate.sh for what counts as "the start of a command".
-cmd=$(hook_command)
+payload=$(cat)
+require_jq_or_block "integ-snapshot-gate" "$payload"
+cmd=$(hook_command "$payload")
 if ! targets_pr_create_or_merge "$cmd"; then
   exit 0
 fi
 
-cd "$REPO" 2>/dev/null || exit 0
+# Check the tree the command runs in (Codex tool_input.workdir, else the
+# payload cwd), so a stale worktree is not waved through by a fresh one.
+cd "$(gate_root "$payload" "$REPO" integ-snapshot-fresh)" 2>/dev/null || exit 2
 
 if command -v mise >/dev/null 2>&1; then
   markgate=(mise exec -- markgate)

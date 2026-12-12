@@ -1,7 +1,16 @@
 // Runs the PreToolUse gates in .claude/hooks/ with Claude Code and Codex payloads.
 // markgate is replaced by a stub on PATH so the gate decision is deterministic.
 import { spawnSync } from 'child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -11,31 +20,43 @@ const GATES = [
   { script: 'integ-snapshot-gate.sh', marker: 'integ-snapshot-fresh' },
 ];
 
-const payload = (client: 'claude' | 'codex', command: unknown): string =>
+const payload = (
+  client: 'claude' | 'codex',
+  command: unknown,
+  extra: Record<string, unknown> = {},
+): string =>
   JSON.stringify({
     session_id: 's1',
     cwd: ROOT,
     hook_event_name: 'PreToolUse',
     tool_name: 'Bash',
-    tool_input: { command },
+    tool_input: { command, ...extra },
     // Codex-only fields
     ...(client === 'codex' ? { turn_id: 't1', model: 'gpt-5' } : {}),
   });
 
 let stubDir: string;
 let callLog: string;
+let cwdLog: string;
 
 beforeAll(() => {
   stubDir = mkdtempSync(join(tmpdir(), 'agent-hooks-'));
   callLog = join(stubDir, 'calls.log');
+  cwdLog = join(stubDir, 'cwd.log');
   const stub = join(stubDir, 'markgate');
-  writeFileSync(stub, `#!/bin/sh\necho "$*" >> "${callLog}"\nexit "\${MARKGATE_STUB_EXIT:-1}"\n`);
+  writeFileSync(
+    stub,
+    `#!/bin/sh\necho "$*" >> "${callLog}"\npwd -P > "${cwdLog}"\nexit "\${MARKGATE_STUB_EXIT:-1}"\n`,
+  );
   chmodSync(stub, 0o755);
 });
 
 afterAll(() => rmSync(stubDir, { recursive: true, force: true }));
 
-beforeEach(() => writeFileSync(callLog, ''));
+beforeEach(() => {
+  writeFileSync(callLog, '');
+  rmSync(cwdLog, { force: true });
+});
 
 const run = (
   shellCommand: string,
@@ -54,7 +75,12 @@ const run = (
       ...opts.env,
     },
   });
-  return { status: res.status, stderr: res.stderr, calls: readFileSync(callLog, 'utf8') };
+  return {
+    status: res.status,
+    stderr: res.stderr,
+    calls: readFileSync(callLog, 'utf8'),
+    cwd: existsSync(cwdLog) ? readFileSync(cwdLog, 'utf8').trim() : '',
+  };
 };
 
 const runGate = (script: string, stdin: string, opts: { fresh?: boolean; stub?: boolean } = {}) =>
@@ -68,6 +94,13 @@ const GATED = [
   'git push && gh pr create',
   'git push; gh pr merge 1',
   'gh pr checks 3 && gh pr merge 3',
+  'for p in 1 2; do gh pr merge $p --squash; done',
+  'if gh pr checks 3; then gh pr merge 3; fi',
+  'timeout 60 gh pr merge 3',
+  'echo 3 | xargs gh pr merge',
+  'echo 3 | xargs -I{} gh pr merge {}',
+  '\\gh pr merge 1',
+  'bash <<<"gh pr merge 1"',
   '(cd test && gh pr merge 3)',
   "bash -lc 'gh pr create --fill'",
   'GH_TOKEN=x gh pr merge 1 --squash',
@@ -121,6 +154,22 @@ describe.each(GATES)('$script', ({ script, marker }) => {
     });
   });
 
+  test('checks the marker of the Codex workdir when it is another checkout', () => {
+    const other = join(stubDir, 'other-checkout');
+    mkdirSync(join(other, 'sub'), { recursive: true });
+    spawnSync('git', ['init', '-q', other]);
+    writeFileSync(join(other, '.markgate.yml'), `gates:\n  ${marker}:\n    hash: files\n`);
+    const res = runGate(script, payload('codex', 'gh pr create', { workdir: join(other, 'sub') }));
+    expect(res.status).toBe(2);
+    expect(res.cwd).toBe(realpathSync(other));
+  });
+
+  test('falls back to this checkout when the workdir does not configure the gate', () => {
+    const res = runGate(script, payload('codex', 'gh pr create', { workdir: stubDir }));
+    expect(res.status).toBe(2);
+    expect(res.cwd).toBe(realpathSync(ROOT));
+  });
+
   test('gates an array-form command', () => {
     const res = runGate(script, payload('codex', ['bash', '-lc', 'gh pr merge 3']));
     expect(res.status).toBe(2);
@@ -143,7 +192,7 @@ describe('hook config commands', () => {
   );
 
   test.each(commands('.claude/settings.json'))(
-    'Claude command %s resolves the script from a subdirectory',
+    'Claude command %s resolves the script via CLAUDE_PROJECT_DIR from a subdirectory',
     (command) => {
       const res = run(command, payload('claude', 'gh pr create'), {
         cwd: join(ROOT, 'test'),

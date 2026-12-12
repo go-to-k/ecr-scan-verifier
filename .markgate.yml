@@ -2,7 +2,7 @@
 #
 # Gates:
 #   integ-docs — keeps the three integ-workflow sources in lockstep:
-#                .claude/skills/integ-test/SKILL.md (automated),
+#                .agents/skills/integ-test/SKILL.md (automated),
 #                test/integ/README.md (manual),
 #                scripts/integ.sh (shared helpers).
 #                Set by the /verify-integ-docs skill after
@@ -33,7 +33,7 @@ gates:
   integ-docs:
     hash: files
     include:
-      - ".claude/skills/integ-test/SKILL.md"
+      - ".agents/skills/integ-test/SKILL.md"
       - "test/integ/README.md"
       - "scripts/integ.sh"
 

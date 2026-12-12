@@ -26,6 +26,10 @@ tsconfig.tsbuildinfo
 /.eslintrc.json
 /projenrc/tsconfig.json
 !.jsii
+/AGENTS.md
+/.agents/
+/.claude/
+/.codex/
 /.gitattributes
 /.projenrc.ts
 /projenrc

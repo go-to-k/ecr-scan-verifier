@@ -4,7 +4,7 @@
 # Verifies that the three sources documenting the integ workflow stay in
 # sync with each other:
 #
-#   .claude/skills/integ-test/SKILL.md  — automated (Claude Code skill)
+#   .agents/skills/integ-test/SKILL.md  — automated (Claude Code / Codex skill)
 #   test/integ/README.md                 — manual (human-readable docs)
 #   scripts/integ.sh                     — shell helpers shared by both
 #
@@ -18,7 +18,7 @@
 
 set -u
 
-SKILL=".claude/skills/integ-test/SKILL.md"
+SKILL=".agents/skills/integ-test/SKILL.md"
 README="test/integ/README.md"
 HELPERS="scripts/integ.sh"
 

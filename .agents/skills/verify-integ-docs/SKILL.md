@@ -9,11 +9,11 @@ The integ workflow is documented in three places that must agree:
 
 | Source                              | Audience               |
 | ----------------------------------- | ---------------------- |
-| `.claude/skills/integ-test/SKILL.md`| Claude Code (automated)|
+| `.agents/skills/integ-test/SKILL.md`| Claude Code / Codex (automated)|
 | `test/integ/README.md`              | humans (manual runs)   |
 | `scripts/integ.sh`                  | shared shell helpers   |
 
-Both docs are intentionally redundant — the skill drives Claude through the workflow, the README lets a human run the same workflow by hand. This skill keeps them in lockstep using **two layers**:
+Both docs are intentionally redundant — the skill drives the coding agent (Claude Code or Codex) through the workflow, the README lets a human run the same workflow by hand. This skill keeps them in lockstep using **two layers**:
 
 1. **Mechanical** (`scripts/verify-integ-docs.sh`) — name parity, dead-helper detection, anti-pattern grep. Cheap, deterministic, runnable in CI.
 2. **Semantic** (this skill) — does each mode actually mean the same thing in both docs? Do code examples produce equivalent results? Are cross-references valid? Only an LLM that reads both docs side-by-side can answer these.
@@ -103,7 +103,7 @@ If any of those appear in one doc but not the other, port them.
 
 ## When to run
 
-- After editing any of `.claude/skills/integ-test/SKILL.md`, `test/integ/README.md`, or `scripts/integ.sh`.
+- After editing any of `.agents/skills/integ-test/SKILL.md`, `test/integ/README.md`, or `scripts/integ.sh`.
 - The `integ-docs-gate.sh` PreToolUse hook blocks `gh pr create` / `gh pr merge` when the marker is stale, so a missed run surfaces at PR time.
 - The `.github/workflows/verify-integ-docs.yml` workflow runs the mechanical script on every PR. **It does NOT run the semantic checks above** — those still require this skill (an LLM). CI catches the cheap drift; the skill catches the expensive drift.
 

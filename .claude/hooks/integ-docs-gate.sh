@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # integ-docs-gate.sh
 #
-# PreToolUse hook. Blocks `gh pr create` and `gh pr merge` unless the
+# PreToolUse hook for Claude Code (.claude/settings.json) and Codex
+# (.codex/hooks.json). Blocks `gh pr create` and `gh pr merge` unless the
 # `integ-docs` markgate marker is fresh for the current content of
-# .claude/skills/integ-test/SKILL.md, test/integ/README.md, and
+# .agents/skills/integ-test/SKILL.md, test/integ/README.md, and
 # scripts/integ.sh (see .markgate.yml).
 #
 # To unblock: edit the offending files into consistency, then run the
@@ -15,17 +16,14 @@ set -u
 # Resolve repo root from script location (.claude/hooks/integ-docs-gate.sh -> repo root).
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-cmd=$(jq -r '.tool_input.command // ""' 2>/dev/null || echo "")
+# shellcheck source=lib/gh-pr-gate.sh
+. "$REPO/.claude/hooks/lib/gh-pr-gate.sh"
 
-# Only gate `gh pr create` and `gh pr merge` — any other Bash invocation
-# passes through.
-#
-# IMPORTANT: anchor `gh pr (create|merge)` to the START of a command
-# (string start, or after a chain operator `&&`, `||`, `;`, `|`), NOT
-# anywhere in the body. Otherwise the hook false-positives on commands
-# whose heredoc bodies / quoted arguments simply mention those phrases
-# (e.g. `git commit -m "describe gh pr create behavior"`).
-if ! printf '%s' "$cmd" | grep -qE '(^|(&&|\|\||;|\|)[[:space:]]*)gh[[:space:]]+pr[[:space:]]+(create|merge)([[:space:]]|$)'; then
+# Only gate commands that open or merge a PR (gh pr create/new/merge, or the
+# equivalent gh api calls) — any other Bash invocation passes through. See
+# lib/gh-pr-gate.sh for what counts as "the start of a command".
+cmd=$(hook_command)
+if ! targets_pr_create_or_merge "$cmd"; then
   exit 0
 fi
 
@@ -56,10 +54,10 @@ fi
 cat >&2 <<EOF
 Blocked by integ-docs-gate: \`integ-docs\` markgate marker is stale or missing.
 
-The skill (.claude/skills/integ-test/SKILL.md) and README
+The skill (.agents/skills/integ-test/SKILL.md) and README
 (test/integ/README.md) document the same workflow for two different
-audiences (Claude / human). If they drift, a human following the README
-hits a different code path than Claude following the skill — and bugs in
+audiences (coding agent / human). If they drift, a human following the README
+hits a different code path than an agent following the skill — and bugs in
 one don't surface in the other.
 
 To unblock:

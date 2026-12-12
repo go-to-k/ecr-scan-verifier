@@ -59,6 +59,8 @@ gate_root() {
 # inside an argument does not match (`git commit -m "describe gh pr create"`),
 # unless one of those operators directly precedes it in the argument
 # (`-m "fix; gh pr create flow"`) or a heredoc line starts with it.
+# Not handled: wrapper flags that take a separate value (`sudo -u me gh`,
+# `timeout -s KILL 60 gh`, `xargs -I {} gh`) and `case` arms (`x) gh pr merge`).
 targets_pr_create_or_merge() {
   local cmd=$1
   # Join backslash-newline continuations so `gh \<newline> pr create` is seen.

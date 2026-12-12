@@ -3,7 +3,7 @@
 > **Shortcuts**:
 >
 > - For manual runs, source [`scripts/integ.sh`](../../scripts/integ.sh) once per shell. All the `for region in …` loops in this README collapse to helper calls (`inspector_status_all`, `inspector_enable_all` / `disable_all`, `wait_inspector_status_all`, `inspector_rescan_set`, `scan_on_push_set`, `wait_enhanced_engine_warmup`, `enhanced_run_with_retry`, `signer_profile_ensure`, `cosign_minimal_signing_config`, `ecr_signing_setup` / `teardown`, `cleanup_signature_artifacts`).
-> - In Claude Code, invoke the `/integ-test` skill (`.claude/skills/integ-test/`) to orchestrate the steps below — Inspector enable/disable + propagation waits, scan-on-push toggling, image signing, and cleanup. See [Using the `/integ-test` skill](#using-the-integ-test-skill) below.
+> - In Claude Code (`/integ-test`) or Codex (`$integ-test`), invoke the integ-test skill (`.agents/skills/integ-test/`) to orchestrate the steps below — Inspector enable/disable + propagation waits, scan-on-push toggling, image signing, and cleanup. See [Using the `/integ-test` skill](#using-the-integ-test-skill) below.
 
 Integration tests are split into three directories based on the required AWS account configuration.
 
@@ -366,7 +366,7 @@ cleanup_signature_artifacts
 
 ## Using the `/integ-test` skill
 
-In Claude Code, the [`/integ-test` skill](../../.claude/skills/integ-test/SKILL.md) wraps every workflow in this README.
+In Claude Code (`/integ-test`) or Codex (`$integ-test`), the [integ-test skill](../../.agents/skills/integ-test/SKILL.md) wraps every workflow in this README.
 
 ### Syntax
 

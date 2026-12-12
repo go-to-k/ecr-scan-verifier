@@ -6,15 +6,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".claude/hooks/integ-docs-gate.sh",
-            "if": "Bash(gh pr create*) or Bash(gh pr merge*)",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/integ-docs-gate.sh",
             "timeout": 10,
             "statusMessage": "Checking integ-docs marker..."
           },
           {
             "type": "command",
-            "command": ".claude/hooks/integ-snapshot-gate.sh",
-            "if": "Bash(gh pr create*) or Bash(gh pr merge*)",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/integ-snapshot-gate.sh",
             "timeout": 10,
             "statusMessage": "Checking integ-snapshot-fresh marker..."
           }

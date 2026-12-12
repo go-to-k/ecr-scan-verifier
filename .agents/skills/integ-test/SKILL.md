@@ -131,7 +131,7 @@ Build the Lambda once up front (every `pnpm integ:*` script chains this, but doi
 (cd assets/lambda && pnpm install --frozen-lockfile && pnpm build)
 ```
 
-### Running unattended (Claude Code / long wall-clock)
+### Running unattended (Claude Code / Codex, long wall-clock)
 
 A deploy-mode `all` run takes 45–80 minutes wall-clock, which exceeds the Bash tool's 10-minute timeout cap. Run the orchestrator detached and observe its progress via a side-channel:
 
@@ -150,7 +150,7 @@ mark_status() { echo "$1" > /tmp/integ-status.txt; echo "STATUS: $1"; }
 # ... mark_status "PASS" only after all results PASS + markgate set succeeds
 ```
 
-From Claude Code, attach a `Monitor` to the log with a tight grep so you get one notification per phase + the final result:
+From Claude Code, attach a `Monitor` to the log with a tight grep so you get one notification per phase + the final result (Codex has no `Monitor`: run the same `grep` over the log in a bounded poll, e.g. every few minutes, until `ALL_DONE` / `ALL_FAILED` appears):
 
 ```bash
 tail -n +1 -F /tmp/integ-all.log | grep --line-buffered -E "^(STATUS|PHASE|ALL_DONE|ALL_FAILED|=== FINAL|=== START)"
@@ -628,4 +628,4 @@ fi
 - **`integ-snapshot-fresh` marker is set ONLY by `Mode: all`.** Partial-mode runs (`basic`, `enhanced`, `signature`) intentionally do not touch the marker — they don't refresh all three suites, so allowing them to flip the marker would let stale snapshots through. If you genuinely only changed something that affects a single suite and you know the others are unaffected, set the marker manually.
 - **`run_signature_mode` in the pseudocode is illustrative.** No such helper exists in `scripts/integ.sh`; concrete implementations inline each signature sub-mode's setup (synth + sign + run) or wrap them in local shell functions. See `/tmp/integ-all.sh` from a prior `all` run for one inlined-functions example.
 - **`PHASE: <name> <iso-timestamp>` markers double as skill-calibration data.** When a wall-clock estimate in this file drifts from reality (e.g. the `~20-30 min warmup` window), extract the durations from `/tmp/integ-all.log` and update the doc — the markers are how you do that.
-- When in doubt about which test to run, call `AskUserQuestion` rather than guess.
+- When in doubt about which test to run, ask the user rather than guess (Claude Code: `AskUserQuestion`; Codex: ask with numbered options).

@@ -139,8 +139,8 @@ project.projectBuild.compileTask.prependExec('pnpm install --frozen-lockfile && 
 project.projectBuild.compileTask.exec('tsc --noEmit --skipLibCheck -p assets/lambda/tsconfig.json');
 project.projectBuild.testTask.spawn(integ);
 
-// CI counterpart of the local /verify-integ-docs skill + integ-docs-gate hook.
-// The hook only fires for Bash invocations inside Claude Code, so anyone running
+// CI counterpart of the local verify-integ-docs skill + integ-docs-gate hook.
+// The hook only fires for Bash invocations inside Claude Code / Codex, so anyone running
 // `gh pr create` from a regular shell bypasses it. This workflow closes that gap.
 // Pure shell — no node/setup needed, runs in seconds.
 const verifyIntegDocs = project.github!.addWorkflow('verify-integ-docs');
@@ -153,5 +153,10 @@ verifyIntegDocs.addJob('verify', {
     { name: 'Run verify-integ-docs', run: './scripts/verify-integ-docs.sh' },
   ],
 });
+
+// Coding-agent tooling (AGENTS.md, .agents/skills, .claude, .codex) is repo-only.
+for (const p of ['/AGENTS.md', '/.agents/', '/.claude/', '/.codex/']) {
+  project.addPackageIgnore(p);
+}
 
 project.synth();

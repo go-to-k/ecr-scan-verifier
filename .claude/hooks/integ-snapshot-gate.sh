@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # integ-snapshot-gate.sh
 #
-# PreToolUse hook. Blocks `gh pr create` and `gh pr merge` unless the
+# PreToolUse hook for Claude Code (.claude/settings.json) and Codex
+# (.codex/hooks.json). Blocks `gh pr create` and `gh pr merge` unless the
 # `integ-snapshot-fresh` markgate marker is fresh for the current
 # content of src/, assets/lambda/, Dockerfile, etc. (see .markgate.yml).
 #
-# Triggered automatically by `.claude/settings.json`. The marker is set
+# Triggered by `.claude/settings.json` and `.codex/hooks.json`. The marker is set
 # by the /integ-test skill after a clean `all` mode run (basic +
 # enhanced + signature all PASS).
 #
@@ -17,21 +18,25 @@ set -u
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-cmd=$(jq -r '.tool_input.command // ""' 2>/dev/null || echo "")
+# shellcheck source=lib/gh-pr-gate.sh
+. "$REPO/.claude/hooks/lib/gh-pr-gate.sh" || {
+  echo "Blocked by integ-snapshot-gate: cannot load .claude/hooks/lib/gh-pr-gate.sh" >&2
+  exit 2
+}
 
-# Only gate `gh pr create` and `gh pr merge` — any other Bash invocation
-# passes through.
-#
-# IMPORTANT: anchor `gh pr (create|merge)` to the START of a command
-# (string start, or after a chain operator `&&`, `||`, `;`, `|`), NOT
-# anywhere in the body. Otherwise the hook false-positives on commands
-# whose heredoc bodies / quoted arguments simply mention those phrases
-# (e.g. `git commit -m "describe gh pr create behavior"`).
-if ! printf '%s' "$cmd" | grep -qE '(^|(&&|\|\||;|\|)[[:space:]]*)gh[[:space:]]+pr[[:space:]]+(create|merge)([[:space:]]|$)'; then
+# Only gate commands that open or merge a PR (gh pr create/new/merge, or the
+# equivalent gh api calls) — any other Bash invocation passes through. See
+# lib/gh-pr-gate.sh for what counts as "the start of a command".
+payload=$(cat)
+require_jq_or_block "integ-snapshot-gate" "$payload"
+cmd=$(hook_command "$payload")
+if ! targets_pr_create_or_merge "$cmd"; then
   exit 0
 fi
 
-cd "$REPO" 2>/dev/null || exit 0
+# Check the tree the command runs in (Codex tool_input.workdir, else the
+# payload cwd), so a stale worktree is not waved through by a fresh one.
+cd "$(gate_root "$payload" "$REPO" integ-snapshot-fresh)" 2>/dev/null || exit 2
 
 if command -v mise >/dev/null 2>&1; then
   markgate=(mise exec -- markgate)
@@ -65,6 +70,7 @@ To unblock:
 
   1. Run the /integ-test skill in \`all\` mode against real AWS:
        (in Claude Code)  /integ-test all
+       (in Codex)        \$integ-test all
 
      The skill orchestrates Inspector enable/disable, scan-on-push,
      signature setups, and snapshot regeneration end-to-end, and runs

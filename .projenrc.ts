@@ -1,6 +1,6 @@
-import { awscdk } from 'projen';
+import { awscdk, Component } from 'projen';
 import { GithubCredentials, PullRequestLintTrigger } from 'projen/lib/github';
-import { JobPermission } from 'projen/lib/github/workflows-model';
+import { JobPermission, JobStep } from 'projen/lib/github/workflows-model';
 import { NodePackageManager, TrailingComma, Transform } from 'projen/lib/javascript';
 const project = new awscdk.AwsCdkConstructLibrary({
   author: 'go-to-k',
@@ -158,5 +158,37 @@ verifyIntegDocs.addJob('verify', {
 for (const p of ['/AGENTS.md', '/.agents/', '/.claude/', '/.codex/']) {
   project.addPackageIgnore(p);
 }
+
+// actions/checkout defaults to persist-credentials: true, which leaves the job token in
+// .git/config for every later step (dependency install scripts included). Turn it off for
+// every checkout that is not handed an explicit token: the only ones that are (self-mutation)
+// push with the persisted credentials. projen has no option for this, so rewrite the jobs
+// after every component (including the release workflow, rendered in preSynthesize) added them.
+// The build job's steps are a lazy function rendered at synth, so wrap it rather than map it.
+class CheckoutWithoutPersistedCredentials extends Component {
+  public preSynthesize(): void {
+    for (const workflow of project.github?.workflows ?? []) {
+      for (const [id, job] of Object.entries(workflow.jobs)) {
+        if (!('steps' in job)) continue;
+        const steps: unknown = job.steps;
+        if (typeof steps === 'function') {
+          const lazy = () => withoutPersistedCredentials((steps as () => JobStep[])());
+          workflow.updateJob(id, { ...job, steps: lazy as unknown as JobStep[] });
+        } else if (Array.isArray(steps) && steps.some(isUnpersistable)) {
+          workflow.updateJob(id, { ...job, steps: withoutPersistedCredentials(steps) });
+        }
+      }
+    }
+  }
+}
+function isUnpersistable(step: JobStep): boolean {
+  return !!step.uses?.startsWith('actions/checkout@') && step.with?.token === undefined;
+}
+function withoutPersistedCredentials(steps: JobStep[]): JobStep[] {
+  return steps.map((s) =>
+    isUnpersistable(s) ? { ...s, with: { ...s.with, 'persist-credentials': false } } : s,
+  );
+}
+new CheckoutWithoutPersistedCredentials(project);
 
 project.synth();

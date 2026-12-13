@@ -32,6 +32,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Set git identity
         id: set_git_identity
         run: |-
@@ -151,6 +152,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: .repo
+          persist-credentials: false
       - name: Install Dependencies
         id: install_dependencies
         run: cd .repo && pnpm i --frozen-lockfile

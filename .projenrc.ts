@@ -1,4 +1,4 @@
-import { awscdk, Component } from 'projen';
+import { awscdk, Component, JsonPatch } from 'projen';
 import { GithubCredentials, PullRequestLintTrigger } from 'projen/lib/github';
 import { JobPermission, JobStep } from 'projen/lib/github/workflows-model';
 import { NodePackageManager, TrailingComma, Transform } from 'projen/lib/javascript';
@@ -161,34 +161,89 @@ for (const p of ['/AGENTS.md', '/.agents/', '/.claude/', '/.codex/']) {
 
 // actions/checkout defaults to persist-credentials: true, which leaves the job token in
 // .git/config for every later step (dependency install scripts included). Turn it off for
-// every checkout that is not handed an explicit token: the only ones that are (self-mutation)
-// push with the persisted credentials. projen has no option for this, so rewrite the jobs
-// after every component (including the release workflow, rendered in preSynthesize) added them.
+// every checkout that is not handed an explicit token. The only ones that are (self-mutation)
+// push with the persisted credentials, so they get an explicit `persist-credentials: true`:
+// zizmor's artipacked audit accepts the default only when it is spelled out.
+// projen has no option for this, so rewrite the jobs after every component (including the
+// release workflow, rendered in preSynthesize) added them.
 // The build job's steps are a lazy function rendered at synth, so wrap it rather than map it.
-class CheckoutWithoutPersistedCredentials extends Component {
+class CheckoutWithExplicitPersistedCredentials extends Component {
   public preSynthesize(): void {
     for (const workflow of project.github?.workflows ?? []) {
       for (const [id, job] of Object.entries(workflow.jobs)) {
         if (!('steps' in job)) continue;
         const steps: unknown = job.steps;
         if (typeof steps === 'function') {
-          const lazy = () => withoutPersistedCredentials((steps as () => JobStep[])());
+          const lazy = () => withExplicitPersistedCredentials((steps as () => JobStep[])());
           workflow.updateJob(id, { ...job, steps: lazy as unknown as JobStep[] });
-        } else if (Array.isArray(steps) && steps.some(isUnpersistable)) {
-          workflow.updateJob(id, { ...job, steps: withoutPersistedCredentials(steps) });
+        } else if (Array.isArray(steps) && steps.some(isCheckout)) {
+          workflow.updateJob(id, { ...job, steps: withExplicitPersistedCredentials(steps) });
         }
       }
     }
   }
 }
-function isUnpersistable(step: JobStep): boolean {
-  return !!step.uses?.startsWith('actions/checkout@') && step.with?.token === undefined;
+function isCheckout(step: JobStep): boolean {
+  return !!step.uses?.startsWith('actions/checkout@');
 }
-function withoutPersistedCredentials(steps: JobStep[]): JobStep[] {
+function withExplicitPersistedCredentials(steps: JobStep[]): JobStep[] {
   return steps.map((s) =>
-    isUnpersistable(s) ? { ...s, with: { ...s.with, 'persist-credentials': false } } : s,
+    isCheckout(s)
+      ? { ...s, with: { ...s.with, 'persist-credentials': s.with?.token !== undefined } }
+      : s,
   );
 }
-new CheckoutWithoutPersistedCredentials(project);
+new CheckoutWithExplicitPersistedCredentials(project);
+
+// Workflow-hardening lint. zizmor (https://docs.zizmor.sh) runs offline over the repository's
+// GitHub Actions files, and this job fails ONLY on the two audits it enforces:
+//   - artipacked: an actions/checkout that leaves the job token configured for later steps
+//     (set `persist-credentials: false` unless the job pushes).
+//   - excessive-permissions: a missing or over-broad `permissions:` block (put
+//     `permissions: {}` at the top and grant each job what it needs).
+// Other audits are not enforced: zizmor has no allowlist option, and a disable list would turn
+// every audit a new release adds into a red build. The version is pinned so the enforced
+// audits change only by a reviewed bump.
+// Suppress a deliberate exception inline: `# zizmor: ignore[artipacked]`.
+// projen's workflow API has no top-level `permissions`. A JSON patch adds it (an override of
+// `{}` is dropped as empty), then moves `jobs` back to the end so the file reads top-down.
+const zizmor = project.github!.addWorkflow('zizmor');
+zizmor.on({ pullRequest: {}, push: { branches: ['main'] } });
+zizmor.file?.patch(JsonPatch.add('/permissions', {}), JsonPatch.move('/jobs', '/jobs'));
+zizmor.addJob('zizmor', {
+  runsOn: ['ubuntu-latest'],
+  timeoutMinutes: 10,
+  permissions: { contents: JobPermission.READ },
+  steps: [
+    {
+      name: 'Checkout',
+      uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+      with: { 'persist-credentials': false },
+    },
+    {
+      name: 'artipacked and excessive-permissions',
+      env: { ZIZMOR_VERSION: '1.33.1' },
+      run: `set -uo pipefail
+# Exit 0 = no findings, 10-14 = findings by highest severity; any
+# other code means zizmor itself failed, which must not pass.
+pipx run "zizmor==\${ZIZMOR_VERSION}" --offline --format json . > "$RUNNER_TEMP/zizmor.json"
+rc=$?
+case "$rc" in
+  0 | 1[0-4]) ;;
+  *) echo "::error::zizmor failed to run (exit $rc)"; exit "$rc" ;;
+esac
+jq -r '
+  .[]
+  | select(.ident == "artipacked" or .ident == "excessive-permissions")
+  | .locations[0] as $l
+  | "::error file=\\($l.symbolic.key.Local.verbatim_path | ltrimstr("./")),line=\\($l.concrete.location.start_point.row + 1)::\\(.ident): \\($l.symbolic.annotation)"
+' "$RUNNER_TEMP/zizmor.json" | tee "$RUNNER_TEMP/zizmor-errors.txt"
+if [ -s "$RUNNER_TEMP/zizmor-errors.txt" ]; then
+  exit 1
+fi
+echo "zizmor: no artipacked or excessive-permissions findings"`,
+    },
+  ],
+});
 
 project.synth();

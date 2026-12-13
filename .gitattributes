@@ -11,6 +11,7 @@
 /.github/workflows/self-mutation.yml linguist-generated
 /.github/workflows/upgrade-main.yml linguist-generated
 /.github/workflows/verify-integ-docs.yml linguist-generated
+/.github/workflows/zizmor.yml linguist-generated
 /.gitignore linguist-generated
 /.mergify.yml linguist-generated
 /.npmignore linguist-generated

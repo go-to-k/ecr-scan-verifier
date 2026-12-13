@@ -50,6 +50,7 @@ jobs:
           token: ${{ steps.generate_token.outputs.token }}
           ref: ${{ github.event.workflow_run.head_sha }}
           repository: ${{ github.event.workflow_run.head_repository.full_name }}
+          persist-credentials: true
       - name: Apply patch
         id: apply_patch
         run: git apply ${{ runner.temp }}/repo.patch

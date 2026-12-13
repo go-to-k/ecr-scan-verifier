@@ -64,4 +64,5 @@ junit.xml
 .jsii
 !/API.md
 !/.github/workflows/verify-integ-docs.yml
+!/.github/workflows/zizmor.yml
 !/.projenrc.ts

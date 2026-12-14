@@ -208,7 +208,22 @@ new CheckoutWithExplicitPersistedCredentials(project);
 // projen's workflow API has no top-level `permissions`. A JSON patch adds it (an override of
 // `{}` is dropped as empty), then moves `jobs` back to the end so the file reads top-down.
 const zizmor = project.github!.addWorkflow('zizmor');
-zizmor.on({ pullRequest: {}, push: { branches: ['main'] } });
+// The enforced audits read only these files (workflows, composite actions, zizmor's own
+// config), so a change elsewhere cannot alter the verdict. Not a required check: a required
+// check with `paths` would wait forever on a PR outside them.
+const zizmorPaths = [
+  '.github/workflows/**',
+  '**/action.yml',
+  '**/action.yaml',
+  'zizmor.yml',
+  'zizmor.yaml',
+  '.github/zizmor.yml',
+  '.github/zizmor.yaml',
+];
+zizmor.on({
+  pullRequest: { paths: zizmorPaths },
+  push: { branches: ['main'], paths: zizmorPaths },
+});
 zizmor.file?.patch(JsonPatch.add('/permissions', {}), JsonPatch.move('/jobs', '/jobs'));
 zizmor.addJob('zizmor', {
   runsOn: ['ubuntu-latest'],

@@ -2,10 +2,26 @@
 
 name: zizmor
 on:
-  pull_request: {}
+  pull_request:
+    paths:
+      - .github/workflows/**
+      - "**/action.yml"
+      - "**/action.yaml"
+      - zizmor.yml
+      - zizmor.yaml
+      - .github/zizmor.yml
+      - .github/zizmor.yaml
   push:
     branches:
       - main
+    paths:
+      - .github/workflows/**
+      - "**/action.yml"
+      - "**/action.yaml"
+      - zizmor.yml
+      - zizmor.yaml
+      - .github/zizmor.yml
+      - .github/zizmor.yaml
 permissions: {}
 jobs:
   zizmor:

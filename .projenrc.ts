@@ -208,7 +208,28 @@ new CheckoutWithExplicitPersistedCredentials(project);
 // projen's workflow API has no top-level `permissions`. A JSON patch adds it (an override of
 // `{}` is dropped as empty), then moves `jobs` back to the end so the file reads top-down.
 const zizmor = project.github!.addWorkflow('zizmor');
-zizmor.on({ pullRequest: {}, push: { branches: ['main'] } });
+// The enforced audits read only these files (everything zizmor collects with
+// `--collect=all`, which ignores `.gitignore`, plus its own config), so a change elsewhere
+// cannot alter the verdict. Not a required check: a required
+// check with `paths` would wait forever on a PR outside them. `paths` sees only the first 300
+// changed files, so a larger PR can skip this run; accepted for an advisory check.
+const zizmorPaths = [
+  '.github/workflows/**',
+  '**/action.yml',
+  '**/action.yaml',
+  'zizmor.yml',
+  'zizmor.yaml',
+  '.github/zizmor.yml',
+  '.github/zizmor.yaml',
+  '.github/dependabot.yml',
+  '.github/dependabot.yaml',
+  '**/.pre-commit-config.yaml',
+  '**/.pre-commit-hooks.yaml',
+];
+zizmor.on({
+  pullRequest: { paths: zizmorPaths },
+  push: { branches: ['main'], paths: zizmorPaths },
+});
 zizmor.file?.patch(JsonPatch.add('/permissions', {}), JsonPatch.move('/jobs', '/jobs'));
 zizmor.addJob('zizmor', {
   runsOn: ['ubuntu-latest'],
@@ -230,7 +251,7 @@ zizmor.addJob('zizmor', {
 # --strict-collection: an unparsable workflow fails instead of being
 # skipped with a warning.
 rc=0
-pipx run "zizmor==\${ZIZMOR_VERSION}" --offline --strict-collection --format json . > "$RUNNER_TEMP/zizmor.json" || rc=$?
+pipx run "zizmor==\${ZIZMOR_VERSION}" --offline --strict-collection --collect=all --format json . > "$RUNNER_TEMP/zizmor.json" || rc=$?
 case "$rc" in
   0 | 1[0-4]) ;;
   *) echo "::error::zizmor failed to run (exit $rc)"; exit "$rc" ;;

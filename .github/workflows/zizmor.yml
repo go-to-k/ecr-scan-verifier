@@ -11,6 +11,10 @@ on:
       - zizmor.yaml
       - .github/zizmor.yml
       - .github/zizmor.yaml
+      - .github/dependabot.yml
+      - .github/dependabot.yaml
+      - "**/.pre-commit-config.yaml"
+      - "**/.pre-commit-hooks.yaml"
   push:
     branches:
       - main
@@ -22,6 +26,10 @@ on:
       - zizmor.yaml
       - .github/zizmor.yml
       - .github/zizmor.yaml
+      - .github/dependabot.yml
+      - .github/dependabot.yaml
+      - "**/.pre-commit-config.yaml"
+      - "**/.pre-commit-hooks.yaml"
 permissions: {}
 jobs:
   zizmor:
@@ -46,7 +54,7 @@ jobs:
           # --strict-collection: an unparsable workflow fails instead of being
           # skipped with a warning.
           rc=0
-          pipx run "zizmor==${ZIZMOR_VERSION}" --offline --strict-collection --collect=workflows,actions --format json . > "$RUNNER_TEMP/zizmor.json" || rc=$?
+          pipx run "zizmor==${ZIZMOR_VERSION}" --offline --strict-collection --collect=all --format json . > "$RUNNER_TEMP/zizmor.json" || rc=$?
           case "$rc" in
             0 | 1[0-4]) ;;
             *) echo "::error::zizmor failed to run (exit $rc)"; exit "$rc" ;;
